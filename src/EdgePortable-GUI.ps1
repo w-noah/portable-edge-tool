@@ -85,7 +85,22 @@ $grpPath.Controls.Add((New-Label '目录' 14 26 40))
 $txtRoot = New-Object System.Windows.Forms.TextBox
 $txtRoot.Location = New-Object System.Drawing.Point(58, 23)
 $txtRoot.Size = New-Object System.Drawing.Size(596, 25)
-$txtRoot.Text = $PSScriptRoot
+# 默认填上次部署的目录：先看 last-root.txt，再看注册表登记的，都没有才用工具自己的目录
+$script:InitialRoot = $PSScriptRoot
+try {
+    $lr = Join-Path $env:LOCALAPPDATA 'PortableEdgeTool\last-root.txt'
+    if (Test-Path -LiteralPath $lr) {
+        $v = (Get-Content -LiteralPath $lr -Raw)
+        if ($v) { $script:InitialRoot = $v.Trim() }
+    }
+} catch { }
+if ($script:InitialRoot -eq $PSScriptRoot) {
+    try {
+        $cmd = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Clients\StartMenuInternet\PortableEdge\shell\open\command' -ErrorAction Stop).'(default)'
+        if ($cmd -match '"([^"]+?\\msedge\.exe)"') { $script:InitialRoot = Split-Path -Parent (Split-Path -Parent $Matches[1]) }
+    } catch { }
+}
+$txtRoot.Text = $script:InitialRoot
 $grpPath.Controls.Add($txtRoot)
 
 $btnBrowse = New-Button '浏览…' 664 22 86 27

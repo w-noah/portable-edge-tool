@@ -12,7 +12,7 @@ using System.Windows.Forms;
 static class Launcher
 {
     const string AppName = "PortableEdgeTool";
-    const string Version = "1.1.0";
+    const string Version = "1.1.1";
 
     [STAThread]
     static void Main(string[] args)

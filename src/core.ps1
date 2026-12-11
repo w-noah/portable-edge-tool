@@ -27,6 +27,40 @@ $script:LogSink     = $null
 $script:ProgressSink = $null
 $script:SevenZip    = $null
 
+# ---------------------------------------------------------------- 上次的安装目录
+
+# 记住上次部署到哪，避免不带参数时把 Edge 装进 %LOCALAPPDATA%
+function Get-LastRootPath {
+    try {
+        $f = Join-Path $env:LOCALAPPDATA 'PortableEdgeTool\last-root.txt'
+        if (Test-Path -LiteralPath $f) {
+            $v = (Get-Content -LiteralPath $f -Raw)
+            if ($v) { return $v.Trim() }
+        }
+    } catch { }
+    return ''
+}
+
+function Set-LastRootPath([string]$Path) {
+    if (-not $Path) { return }
+    try {
+        $d = Join-Path $env:LOCALAPPDATA 'PortableEdgeTool'
+        if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+        [IO.File]::WriteAllText((Join-Path $d 'last-root.txt'), $Path, (New-Object Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+# 注册表里登记过的安装目录（HKCU\Software\Clients\StartMenuInternet\PortableEdge）
+function Get-RegisteredRootPath {
+    try {
+        $cmd = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Clients\StartMenuInternet\PortableEdge\shell\open\command' -ErrorAction Stop).'(default)'
+        if ($cmd -match '"([^"]+?\\msedge\.exe)"') {
+            return (Split-Path -Parent (Split-Path -Parent $Matches[1]))
+        }
+    } catch { }
+    return ''
+}
+
 # ---------------------------------------------------------------- 上下文
 
 function Set-EdgeContext {
@@ -183,6 +217,64 @@ function Expand-SevenZip([string]$archive, [string]$dest) {
     if ($LASTEXITCODE -ne 0) {
         throw ("7-Zip 解压失败（exit $LASTEXITCODE）：`n" + ($out | Out-String).Trim())
     }
+}
+
+# ---------------------------------------------------------------- PE 导入表
+
+# 读 PE 的导入表，返回被导入的 DLL 名列表（解析失败就返回空数组）
+function Get-PeImportNames([string]$Path) {
+    try {
+        $b = [IO.File]::ReadAllBytes($Path)
+        if ($b.Length -lt 0x40) { return @() }
+        $pe = [BitConverter]::ToInt32($b, 0x3C)
+        if ($pe -le 0 -or ($pe + 24) -ge $b.Length) { return @() }
+        if ([BitConverter]::ToUInt32($b, $pe) -ne 0x00004550) { return @() }   # 'PE\0\0'
+
+        $numSec  = [BitConverter]::ToUInt16($b, $pe + 6)
+        $optSize = [BitConverter]::ToUInt16($b, $pe + 20)
+        $optOff  = $pe + 24
+        $magic   = [BitConverter]::ToUInt16($b, $optOff)
+        $ddOff   = $optOff + $(if ($magic -eq 0x20B) { 112 } else { 96 })     # PE32+ / PE32
+        if (($ddOff + 16) -ge $b.Length) { return @() }
+        $impRva  = [BitConverter]::ToUInt32($b, $ddOff + 8)                   # Import Directory RVA
+        if ($impRva -eq 0) { return @() }
+
+        $secOff = $optOff + $optSize
+        $rva2off = {
+            param([int]$rva)
+            for ($i = 0; $i -lt $numSec; $i++) {
+                $s   = $secOff + $i * 40
+                $vs  = [BitConverter]::ToUInt32($b, $s + 8)
+                $va  = [BitConverter]::ToUInt32($b, $s + 12)
+                $rs  = [BitConverter]::ToUInt32($b, $s + 16)
+                $raw = [BitConverter]::ToUInt32($b, $s + 20)
+                $span = [Math]::Max($vs, $rs)
+                if ($rva -ge $va -and $rva -lt ($va + $span)) { return [int]($raw + ($rva - $va)) }
+            }
+            return -1
+        }
+
+        $names = New-Object System.Collections.Generic.List[string]
+        $off = & $rva2off $impRva
+        while ($off -gt 0 -and ($off + 20) -le $b.Length) {
+            $nameRva = [BitConverter]::ToUInt32($b, $off + 12)
+            if ($nameRva -eq 0) { break }
+            $no = & $rva2off $nameRva
+            if ($no -lt 0 -or $no -ge $b.Length) { break }
+            $end = $no
+            while ($end -lt $b.Length -and $b[$end] -ne 0) { $end++ }
+            if ($end -gt $no) { $names.Add([Text.Encoding]::ASCII.GetString($b, $no, $end - $no)) }
+            $off += 20
+        }
+        return $names.ToArray()
+    } catch { return @() }
+}
+
+function Test-PeImports([string]$Path, [string]$DllName) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    $names = @(Get-PeImportNames $Path)
+    foreach ($n in $names) { if ($n -ieq $DllName) { return $true } }
+    return $false
 }
 
 # ---------------------------------------------------------------- 运行状态
@@ -747,19 +839,41 @@ function Install-ChromePlus {
     $setdll = Join-Path $script:ToolsDir "setdll-$Arch.exe"
 
     Write-Info '正在把 DLL 写入 msedge.exe 导入表 ...'
-    # setdll 要用 LoadLibrary 读导出表，必须在 msedge.exe 所在目录执行（否则 error 126）；
-    # 失败时退出码仍是 0，只能看输出
-    Push-Location $script:AppDir
-    try {
-        & $setdll /r $edgeExe 2>&1 | Out-Null
-        $injectOut = (& $setdll "/d:$dllName" $edgeExe 2>&1 | Out-String)
-    } finally {
-        Pop-Location
+    # setdll 会 LoadLibrary 读导出表，必须在 msedge.exe 所在目录执行（换目录 error 126）。
+    # 但它的 stdout 在隐藏窗口/无控制台的进程里可能整段丢失，退出码又恒为 0，
+    # 所以成败一律以「msedge.exe 的导入表里有没有这个 DLL」为准，不看它说了什么。
+    if (Test-PeImports $edgeExe $dllName) {
+        Write-Ok "$dllName 早已在 msedge.exe 的导入表里，本次跳过注入"
     }
-    if ($injectOut -match 'Error' -or $injectOut -notmatch [regex]::Escape($dllName)) {
-        throw ("setdll 注入失败：`n" + $injectOut.Trim())
+    else {
+        $bak = "$edgeExe.bak-$stamp"
+        Copy-Item -LiteralPath $edgeExe -Destination $bak -Force
+        $injectOut = ''
+        $done = $false
+        for ($try = 1; $try -le 3; $try++) {
+            Push-Location $script:AppDir
+            try {
+                $injectOut = (& $setdll "/d:$dllName" 'msedge.exe' 2>&1 | Out-String)
+            } catch {
+                $injectOut = '调起 setdll 失败：' + $_.Exception.Message
+            } finally {
+                Pop-Location
+            }
+            $done = Test-PeImports $edgeExe $dllName
+            if ($done) { break }
+            Start-Sleep -Milliseconds 900
+        }
+        if (-not $done) {
+            # 注入没成，把 exe 还原回去，别留一个动过导入表的半成品
+            Copy-Item -LiteralPath $bak -Destination $edgeExe -Force
+            $hint = '常见原因：Edge 没完全退出（还有 msedge 进程占用）、杀毒软件拦了对 msedge.exe 的写入、或者 setdll 文件被杀软隔离。'
+            throw ("setdll 注入失败：msedge.exe 的导入表里没有 $dllName`n" +
+                   "setdll 输出：" + $injectOut.Trim() + "`n" + $hint +
+                   "`n原 msedge.exe 已从 $bak 还原。")
+        }
+        Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue
+        Write-Ok "已注入 $dllName（重启浏览器后生效；Edge 更新后重跑会自动重注）"
     }
-    Write-Ok "已注入 $dllName（重启浏览器后生效；Edge 更新后重跑会自动重注）"
 
     # 记下注入标记，GUI 用来显示状态（第 4 段记 DLL 来源：edge=自有补丁包，upstream=官方包）
     $h = (Get-FileHash -LiteralPath $edgeExe -Algorithm SHA256).Hash
@@ -785,6 +899,11 @@ function Get-ChromePlusState {
     $dllKind = '官方版'
     $dllName = 'version-x64.dll'
     if ($parts.Count -ge 2 -and $parts[1]) { $dllName = "version-$($parts[1]).dll" }
+
+    # 真凭实据：导入表里没这个名字，就等于没注入（marker 只说明"曾经注入成功过"）
+    if (-not (Test-PeImports $edgeExe $dllName)) {
+        return [pscustomobject]@{ Installed = $false; Stale = $false; Tag = $tag; DllKind = '' }
+    }
     if ($parts.Count -ge 4 -and $parts[3] -eq 'edge') {
         $dllKind = '自有补丁版'
     } else {
@@ -1041,5 +1160,6 @@ function Invoke-Deploy {
         Register-DefaultBrowser | Out-Null
     }
 
+    Set-LastRootPath $script:Root
     Write-Ok '完成。'
 }

@@ -20,7 +20,7 @@ param(
     [ValidateSet('x64', 'x86', 'arm64')]
     [string]$Arch = '',
 
-    [string]$Root = $PSScriptRoot,
+    [string]$Root = '',
 
     [switch]$EdgeOnly,
     [switch]$ChromePlusOnly,
@@ -49,7 +49,16 @@ param(
 
 . (Join-Path $PSScriptRoot 'core.ps1')
 
-if (-not $Root) { $Root = $PSScriptRoot }
+# 没给 -Root 就沿用上次部署的目录（注册表登记的、或上次成功部署记下的），
+# 都没有就报错，绝不在 %LOCALAPPDATA% 里凭空装一份 Edge
+if (-not $Root) {
+    foreach ($cand in @((Get-LastRootPath), (Get-RegisteredRootPath))) {
+        if ($cand -and (Test-Path -LiteralPath (Join-Path $cand 'APP'))) { $Root = $cand; break }
+    }
+}
+if (-not $Root) {
+    throw '没有指定安装目录。请用 -Root "D:\Program Files\edge" 指定，或先双击 exe 打开界面部署一次。'
+}
 
 Write-Host ''
 Write-Host '===== 便携版 Edge =====' -ForegroundColor Cyan
