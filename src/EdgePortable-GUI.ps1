@@ -1,0 +1,549 @@
+﻿#requires -version 5.1
+<#
+    便携版 Edge 控制台（图形界面）
+    参考 MyChrome 的布局：安装目录 + 通道/架构 + 标签页增强选项 + 进度条 + 日志。
+    所有耗时操作（下载、解包、注入）都在后台 runspace 里跑，界面不卡。
+#>
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$script:CorePath = Join-Path $PSScriptRoot 'core.ps1'
+if (-not (Test-Path -LiteralPath $script:CorePath)) {
+    [System.Windows.Forms.MessageBox]::Show('找不到 core.ps1，请把整个文件夹一起复制。', '便携版 Edge') | Out-Null
+    exit 1
+}
+
+# ---------------------------------------------------------------- 界面
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = '便携版 Edge 控制台'
+$form.StartPosition = 'CenterScreen'
+$form.ClientSize = New-Object System.Drawing.Size(790, 706)
+$form.MinimumSize = New-Object System.Drawing.Size(806, 745)
+$form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+$form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
+$form.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
+
+$fontBold = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+
+function New-Group([string]$text, [int]$x, [int]$y, [int]$w, [int]$h) {
+    $g = New-Object System.Windows.Forms.GroupBox
+    $g.Text = $text
+    $g.Location = New-Object System.Drawing.Point($x, $y)
+    $g.Size = New-Object System.Drawing.Size($w, $h)
+    $g.ForeColor = [System.Drawing.Color]::FromArgb(60, 64, 70)
+    return $g
+}
+
+function New-Label([string]$text, [int]$x, [int]$y, [int]$w = 100, [int]$h = 20) {
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $text
+    $l.Location = New-Object System.Drawing.Point($x, $y)
+    $l.Size = New-Object System.Drawing.Size($w, $h)
+    $l.ForeColor = [System.Drawing.Color]::FromArgb(50, 54, 60)
+    return $l
+}
+
+function New-Button([string]$text, [int]$x, [int]$y, [int]$w, [int]$h, [bool]$primary = $false) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $text
+    $b.Location = New-Object System.Drawing.Point($x, $y)
+    $b.Size = New-Object System.Drawing.Size($w, $h)
+    $b.FlatStyle = 'Flat'
+    $b.FlatAppearance.BorderSize = 1
+    if ($primary) {
+        $b.BackColor = [System.Drawing.Color]::FromArgb(0, 103, 192)
+        $b.ForeColor = [System.Drawing.Color]::White
+        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(0, 90, 170)
+        $b.Font = $fontBold
+    } else {
+        $b.BackColor = [System.Drawing.Color]::White
+        $b.ForeColor = [System.Drawing.Color]::FromArgb(40, 44, 50)
+        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 212)
+    }
+    $b.UseVisualStyleBackColor = $false
+    return $b
+}
+
+function New-Radio([string]$text, [int]$x, [int]$y, [int]$w = 74, [bool]$checked = $false) {
+    $r = New-Object System.Windows.Forms.RadioButton
+    $r.Text = $text
+    $r.Location = New-Object System.Drawing.Point($x, $y)
+    $r.Size = New-Object System.Drawing.Size($w, 21)
+    $r.Checked = $checked
+    $r.ForeColor = [System.Drawing.Color]::FromArgb(40, 44, 50)
+    return $r
+}
+
+# ---- 安装位置
+$grpPath = New-Group '安装位置' 12 10 764 62
+$grpPath.Anchor = 'Top,Left,Right'
+$form.Controls.Add($grpPath)
+
+$grpPath.Controls.Add((New-Label '目录' 14 26 40))
+$txtRoot = New-Object System.Windows.Forms.TextBox
+$txtRoot.Location = New-Object System.Drawing.Point(58, 23)
+$txtRoot.Size = New-Object System.Drawing.Size(596, 25)
+$txtRoot.Text = $PSScriptRoot
+$grpPath.Controls.Add($txtRoot)
+
+$btnBrowse = New-Button '浏览…' 664 22 86 27
+$grpPath.Controls.Add($btnBrowse)
+
+# ---- Edge
+$grpEdge = New-Group 'Microsoft Edge（便携版）' 12 80 764 112
+$grpEdge.Anchor = 'Top,Left,Right'
+$form.Controls.Add($grpEdge)
+
+$grpEdge.Controls.Add((New-Label '通道' 14 22 40))
+$rStable  = New-Radio '稳定版'   56 21 70 $true
+$rBeta    = New-Radio '测试版'   128 21 70
+$rDev     = New-Radio '开发版'   200 21 70
+$rCanary  = New-Radio '金丝雀'   272 21 80
+foreach ($r in @($rStable, $rBeta, $rDev, $rCanary)) { $grpEdge.Controls.Add($r) }
+
+$grpEdge.Controls.Add((New-Label '架构' 14 50 40))
+$rX64   = New-Radio 'x64'   56 49 62 $true
+$rX86   = New-Radio 'x86'   118 49 62
+$rArm64 = New-Radio 'arm64' 180 49 74
+foreach ($r in @($rX64, $rX86, $rArm64)) { $grpEdge.Controls.Add($r) }
+
+$chkForce = New-Object System.Windows.Forms.CheckBox
+$chkForce.Text = '强制重新下载安装包'
+$chkForce.Location = New-Object System.Drawing.Point(14, 78)
+$chkForce.Size = New-Object System.Drawing.Size(180, 22)
+$grpEdge.Controls.Add($chkForce)
+
+$lblInstalled = New-Label '已安装：（未安装）' 200 79 264
+$lblInstalled.Font = $fontBold
+$grpEdge.Controls.Add($lblInstalled)
+
+$btnEdge = New-Button '下载 / 更新 Edge' 470 72 280 30
+$btnEdge.Anchor = 'Top,Right'
+$grpEdge.Controls.Add($btnEdge)
+
+# ---- Chrome++
+$grpTabs = New-Group '标签页增强（Chrome++ / chrome_plus）' 12 200 764 132
+$grpTabs.Anchor = 'Top,Left,Right'
+$form.Controls.Add($grpTabs)
+
+$grpTabs.Controls.Add((New-Label '地址栏回车' 14 22 84))
+$rUrl1 = New-Radio '前台新标签页' 100 21 104 $true
+$rUrl2 = New-Radio '后台新标签页' 208 21 104
+$rUrl0 = New-Radio '不拦截'       316 21 74
+foreach ($r in @($rUrl1, $rUrl2, $rUrl0)) { $grpTabs.Controls.Add($r) }
+
+$grpTabs.Controls.Add((New-Label '书签点击' 14 50 84))
+$rBm1 = New-Radio '前台新标签页' 100 49 104 $true
+$rBm2 = New-Radio '后台新标签页' 208 49 104
+$rBm0 = New-Radio '不拦截'       316 49 74
+foreach ($r in @($rBm1, $rBm2, $rBm0)) { $grpTabs.Controls.Add($r) }
+
+$chkNewTab = New-Object System.Windows.Forms.CheckBox
+$chkNewTab.Text = '当前就在新标签页时，上面两项不生效'
+$chkNewTab.Location = New-Object System.Drawing.Point(14, 76)
+$chkNewTab.Size = New-Object System.Drawing.Size(320, 22)
+$chkNewTab.Checked = $true
+$grpTabs.Controls.Add($chkNewTab)
+
+$grpTabs.Controls.Add((New-Label '额外视为新标签页的标题' 14 104 210))
+$txtNames = New-Object System.Windows.Forms.TextBox
+$txtNames.Location = New-Object System.Drawing.Point(232, 101)
+$txtNames.Size = New-Object System.Drawing.Size(512, 25)
+$txtNames.Text = '"about:blank","新标签页"'
+$txtNames.Anchor = 'Top,Left,Right'
+$grpTabs.Controls.Add($txtNames)
+
+$btnChrome = New-Button '仅更新 Chrome++' 470 44 280 30
+$btnChrome.Anchor = 'Top,Right'
+$grpTabs.Controls.Add($btnChrome)
+
+# ---- 操作按钮
+$btnAll = New-Button '一键部署 / 更新' 12 344 200 42 $true
+$form.Controls.Add($btnAll)
+
+$btnDefault = New-Button '设为默认浏览器' 222 344 176 42
+$form.Controls.Add($btnDefault)
+
+$btnLaunch = New-Button '启动 Edge' 408 344 120 42
+$form.Controls.Add($btnLaunch)
+
+$btnFolder = New-Button '打开安装目录' 538 344 120 42
+$form.Controls.Add($btnFolder)
+
+$lnkUnreg = New-Object System.Windows.Forms.LinkLabel
+$lnkUnreg.Text = '取消注册'
+$lnkUnreg.Location = New-Object System.Drawing.Point(672, 356)
+$lnkUnreg.Size = New-Object System.Drawing.Size(100, 20)
+$lnkUnreg.LinkColor = [System.Drawing.Color]::FromArgb(110, 115, 122)
+$form.Controls.Add($lnkUnreg)
+
+# ---- 进度
+$bar = New-Object System.Windows.Forms.ProgressBar
+$bar.Location = New-Object System.Drawing.Point(12, 396)
+$bar.Size = New-Object System.Drawing.Size(764, 16)
+$bar.Anchor = 'Top,Left,Right'
+$form.Controls.Add($bar)
+
+$lblStatus = New-Label '就绪' 12 416 764 20
+$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(90, 95, 100)
+$lblStatus.Anchor = 'Top,Left,Right'
+$form.Controls.Add($lblStatus)
+
+# ---- 日志
+$rtb = New-Object System.Windows.Forms.RichTextBox
+$rtb.Location = New-Object System.Drawing.Point(12, 440)
+$rtb.Size = New-Object System.Drawing.Size(764, 254)
+$rtb.Anchor = 'Top,Bottom,Left,Right'
+$rtb.ReadOnly = $true
+$rtb.BorderStyle = 'FixedSingle'
+$rtb.BackColor = [System.Drawing.Color]::FromArgb(252, 252, 253)
+$rtb.Font = New-Object System.Drawing.Font('Consolas', 9)
+$rtb.DetectUrls = $false
+$form.Controls.Add($rtb)
+
+function Add-Log([string]$level, [string]$text) {
+    $color = switch ($level) {
+        'ok'   { [System.Drawing.Color]::FromArgb(21, 127, 59) }
+        'warn' { [System.Drawing.Color]::FromArgb(178, 107, 0) }
+        'err'  { [System.Drawing.Color]::FromArgb(192, 42, 30) }
+        'step' { [System.Drawing.Color]::FromArgb(11, 97, 164) }
+        default { [System.Drawing.Color]::FromArgb(55, 60, 66) }
+    }
+    $prefix = switch ($level) {
+        'ok' { '[OK] ' } 'warn' { '[!] ' } 'err' { '[x] ' } 'step' { '' } default { '    ' }
+    }
+    $rtb.SelectionStart = $rtb.TextLength
+    $rtb.SelectionLength = 0
+    $rtb.SelectionColor = $color
+    $rtb.AppendText($prefix + $text + "`r`n")
+    $rtb.SelectionColor = $rtb.ForeColor
+    $rtb.ScrollToCaret()
+    [System.Windows.Forms.Application]::DoEvents()
+}
+
+# ---------------------------------------------------------------- 设定值读取
+
+function Get-SelectedChannel {
+    if ($rBeta.Checked)   { return 'Beta' }
+    if ($rDev.Checked)    { return 'Dev' }
+    if ($rCanary.Checked) { return 'Canary' }
+    return 'Stable'
+}
+
+function Get-SelectedArch {
+    if ($rX86.Checked)   { return 'x86' }
+    if ($rArm64.Checked) { return 'arm64' }
+    return 'x64'
+}
+
+function Get-TriValue($r1, $r2) {
+    if ($r1.Checked) { return 1 }
+    if ($r2.Checked) { return 2 }
+    return 0
+}
+
+function Update-InstalledInfo {
+    try {
+        $rootDir = $txtRoot.Text
+        $verFile = Join-Path $rootDir 'App\.edge-version'
+        $exe = Join-Path $rootDir 'App\msedge.exe'
+        if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $verFile)) {
+            $v = (Get-Content -LiteralPath $verFile -Raw).Trim()
+            $lblInstalled.Text = "已安装：$v"
+            $lblInstalled.ForeColor = [System.Drawing.Color]::FromArgb(21, 127, 59)
+
+            $marker = Join-Path $rootDir 'App\.chromeplus'
+            if (Test-Path -LiteralPath $marker) {
+                $parts = ((Get-Content -LiteralPath $marker -Raw).Trim() -split '\|')
+                $now = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+                $arch = if ($parts.Count -ge 2 -and $parts[1]) { $parts[1] } else { 'x64' }
+                $tag  = if ($parts.Count -ge 1) { $parts[0] } else { '' }
+                $dll  = Join-Path $rootDir "App\version-$arch.dll"
+                $off  = Join-Path $rootDir "App\version-$arch.dll.official-$tag"
+                $suffix = ''
+                if ($parts.Count -ge 4 -and $parts[3] -eq 'edge') {
+                    $suffix = '｜DLL：自有补丁版'
+                } elseif ((Test-Path -LiteralPath $dll) -and (Test-Path -LiteralPath $off) -and
+                    ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne
+                     (Get-FileHash -LiteralPath $off -Algorithm SHA256).Hash)) {
+                    $suffix = '｜DLL：自定义补丁版'
+                }
+                if ($parts.Count -ge 3 -and $parts[2] -ne $now) {
+                    $lblInstalled.Text = "已安装：$v（需重新注入）"
+                    $lblInstalled.ForeColor = [System.Drawing.Color]::FromArgb(178, 107, 0)
+                }
+                $lblInstalled.Text += $suffix
+            }
+        } else {
+            $lblInstalled.Text = '已安装：（未安装）'
+            $lblInstalled.ForeColor = [System.Drawing.Color]::FromArgb(90, 95, 100)
+        }
+    } catch { }
+}
+
+function Read-IniTabValues([string]$path) {
+    $vals = @{}
+    if (-not (Test-Path -LiteralPath $path)) { return $vals }
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+        $txt = [Text.Encoding]::Unicode.GetString($bytes)
+    } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+        $txt = [Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+    } else {
+        $txt = [Text.Encoding]::UTF8.GetString($bytes)
+    }
+    $sec = ''
+    foreach ($ln in ($txt -split "`r?`n")) {
+        $m = [regex]::Match($ln, '^\s*\[([^\]]+)\]')
+        if ($m.Success) { $sec = $m.Groups[1].Value.Trim().ToLower(); continue }
+        if ($sec -ne 'tabs') { continue }
+        $kv = [regex]::Match($ln, '^\s*([^;#=\s][^=]*?)\s*=\s*(.*)$')
+        if ($kv.Success) { $vals[$kv.Groups[1].Value.Trim().ToLower()] = $kv.Groups[2].Value.Trim() }
+    }
+    return $vals
+}
+
+function Update-UiFromIni {
+    # 目录里已有 chrome++.ini 就把里面的设置读回来，避免用界面默认值把它盖掉
+    $ini = Join-Path $txtRoot.Text 'App\chrome++.ini'
+    if (-not (Test-Path -LiteralPath $ini)) { return }
+    $v = Read-IniTabValues $ini
+    $notes = @()
+
+    $u = "$($v['open_url_new_tab'])"
+    if ($u -eq '0') { $rUrl0.Checked = $true; $notes += '回车=不拦截' }
+    elseif ($u -eq '2') { $rUrl2.Checked = $true; $notes += '回车=后台新标签页' }
+    elseif ($u -eq '1') { $rUrl1.Checked = $true; $notes += '回车=前台新标签页' }
+
+    $b = "$($v['open_bookmark_new_tab'])"
+    if ($b -eq '0') { $rBm0.Checked = $true; $notes += '书签=不拦截' }
+    elseif ($b -eq '2') { $rBm2.Checked = $true; $notes += '书签=后台新标签页' }
+    elseif ($b -eq '1') { $rBm1.Checked = $true; $notes += '书签=前台新标签页' }
+
+    $n = "$($v['new_tab_disable'])"
+    if ($n -eq '0') { $chkNewTab.Checked = $false; $notes += '新标签页也拦截' }
+    elseif ($n -eq '1') { $chkNewTab.Checked = $true; $notes += '新标签页不拦截' }
+
+    if ($v.ContainsKey('new_tab_disable_name')) { $txtNames.Text = $v['new_tab_disable_name'] }
+
+    if ($notes.Count -gt 0) { Add-Log 'info' ("已读取现有配置：{0}" -f ($notes -join '，')) }
+}
+# ---------------------------------------------------------------- 后台任务
+
+$ui = [hashtable]::Synchronized(@{
+    Log    = New-Object System.Collections.Concurrent.ConcurrentQueue[string]
+    Pct    = -1
+    Status = ''
+    Done   = $false
+    Error  = ''
+})
+$script:Worker = $null
+$script:OpenDefaults = $false
+
+function Set-Busy([bool]$busy) {
+    foreach ($b in @($btnAll, $btnEdge, $btnChrome, $btnDefault, $btnLaunch, $btnBrowse, $lnkUnreg)) {
+        $b.Enabled = -not $busy
+    }
+    $form.Cursor = if ($busy) { [System.Windows.Forms.Cursors]::WaitCursor } else { [System.Windows.Forms.Cursors]::Default }
+}
+
+function Start-Work {
+    param([string]$Action)
+
+    if ($script:Worker) { return }
+
+    $ui.Log = New-Object System.Collections.Concurrent.ConcurrentQueue[string]
+    $ui.Pct = -1
+    $ui.Status = ''
+    $ui.Done = $false
+    $ui.Error = ''
+
+    $cfg = @{
+        Action             = $Action
+        Root               = $txtRoot.Text.Trim()
+        Channel            = Get-SelectedChannel
+        Arch               = Get-SelectedArch
+        Force              = [bool]$chkForce.Checked
+        OpenUrlNewTab      = (Get-TriValue $rUrl1 $rUrl2)
+        OpenBookmarkNewTab = (Get-TriValue $rBm1 $rBm2)
+        NewTabDisable      = if ($chkNewTab.Checked) { 1 } else { 0 }
+        NewTabDisableName  = $txtNames.Text.Trim()
+    }
+
+    $corePath = $script:CorePath
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.ApartmentState = 'STA'
+    $rs.ThreadOptions = 'ReuseThread'
+    $rs.Open()
+    $rs.SessionStateProxy.SetVariable('ui', $ui)
+    $rs.SessionStateProxy.SetVariable('corePath', $corePath)
+    $rs.SessionStateProxy.SetVariable('cfg', $cfg)
+
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript({
+        . $corePath
+        $script:LogSink = { param($l, $m) $ui.Log.Enqueue("$l|$m") }
+        $script:ProgressSink = {
+            param($p, $s)
+            $ui.Pct = $p
+            if ($s) { $ui.Status = $s }
+        }
+
+        try {
+            Set-EdgeContext -RootPath $cfg.Root
+
+            switch ($cfg.Action) {
+                'deploy' {
+                    Invoke-Deploy -Channel $cfg.Channel -Arch $cfg.Arch -Force:([bool]$cfg.Force) `
+                        -OpenUrlNewTab ([int]$cfg.OpenUrlNewTab) `
+                        -OpenBookmarkNewTab ([int]$cfg.OpenBookmarkNewTab) `
+                        -NewTabDisable ([int]$cfg.NewTabDisable) `
+                        -NewTabDisableName $cfg.NewTabDisableName
+                }
+                'edge' {
+                    Get-SevenZip | Out-Null
+                    Write-Step '查询 Edge 官方最新版本'
+                    $pkg = Resolve-EdgePackage -Channel $cfg.Channel -Arch $cfg.Arch
+                    Install-Edge -Package $pkg -Force:([bool]$cfg.Force)
+                    $st = Get-ChromePlusState
+                    if ($st.Installed -and $st.Stale) {
+                        Write-Warn2 'msedge.exe 已更换，Chrome++ 需要重新注入（点「仅更新 Chrome++」）'
+                    }
+                }
+                'chrome' {
+                    Get-SevenZip | Out-Null
+                    Install-ChromePlus -Arch $cfg.Arch -OpenUrlNewTab ([int]$cfg.OpenUrlNewTab) `
+                        -OpenBookmarkNewTab ([int]$cfg.OpenBookmarkNewTab) `
+                        -NewTabDisable ([int]$cfg.NewTabDisable) `
+                        -NewTabDisableName $cfg.NewTabDisableName
+                }
+                'register' {
+                    Write-Step '注册为系统默认浏览器候选'
+                    Register-DefaultBrowser
+                }
+                'unregister' {
+                    Write-Step '取消注册'
+                    Unregister-DefaultBrowser
+                }
+                'launch' {
+                    Start-PortableEdge
+                    Write-Ok '已启动'
+                }
+            }
+        } catch {
+            $ui.Error = $_.Exception.Message
+        } finally {
+            $ui.Pct = -1
+            $ui.Done = $true
+        }
+    })
+
+    $script:Worker = @{ PS = $ps; Handle = $ps.BeginInvoke(); Runspace = $rs }
+    Set-Busy $true
+    $lblStatus.Text = '正在工作…'
+    $bar.Style = 'Marquee'
+    $bar.MarqueeAnimationSpeed = 30
+}
+
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 120
+$timer.Add_Tick({
+    if (-not $script:Worker) { return }
+
+    $line = $null
+    while ($ui.Log.TryDequeue([ref]$line)) {
+        $i = $line.IndexOf('|')
+        if ($i -gt 0) { Add-Log $line.Substring(0, $i) $line.Substring($i + 1) }
+        else { Add-Log 'info' $line }
+    }
+
+    if ($ui.Pct -ge 0) {
+        $bar.Style = 'Continuous'
+        $bar.Value = [Math]::Min(100, [Math]::Max(0, [int]$ui.Pct))
+    }
+    if ($ui.Status) { $lblStatus.Text = $ui.Status }
+
+    if ($ui.Done) {
+        $bar.Style = 'Continuous'
+        $bar.Value = 0
+        $lblStatus.Text = if ($ui.Error) { '出错了，看下面日志' } else { '完成' }
+        if ($ui.Error) { Add-Log 'err' $ui.Error }
+        try { $script:Worker.PS.EndInvoke($script:Worker.Handle) } catch { }
+        $script:Worker.PS.Dispose()
+        $script:Worker.Runspace.Dispose()
+        $script:Worker = $null
+        Set-Busy $false
+        Update-InstalledInfo
+        if ($script:OpenDefaults) {
+            $script:OpenDefaults = $false
+            if (-not $ui.Error) { Start-Process 'ms-settings:defaultapps' }
+        }
+    }
+})
+$timer.Start()
+
+# ---------------------------------------------------------------- 事件
+
+$btnBrowse.Add_Click({
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = '选择便携版 Edge 的安装目录'
+    $dlg.SelectedPath = $txtRoot.Text
+    if ($dlg.ShowDialog() -eq 'OK') {
+        $txtRoot.Text = $dlg.SelectedPath
+        Update-InstalledInfo
+    }
+})
+
+$btnAll.Add_Click({
+    Add-Log 'step' '开始一键部署 / 更新'
+    Start-Work 'deploy'
+})
+$btnEdge.Add_Click({
+    Add-Log 'step' '开始更新 Edge 本体'
+    Start-Work 'edge'
+})
+$btnChrome.Add_Click({
+    Add-Log 'step' '开始更新 Chrome++ 与标签页设置'
+    Start-Work 'chrome'
+})
+$btnDefault.Add_Click({
+    if (-not (Test-Path -LiteralPath (Join-Path $txtRoot.Text 'App\msedge.exe'))) {
+        Add-Log 'warn' '还没装 Edge，先点「一键部署 / 更新」'
+        return
+    }
+    Add-Log 'step' '注册为默认浏览器候选'
+    $script:OpenDefaults = $true
+    Start-Work 'register'
+})
+$lnkUnreg.Add_Click({
+    Start-Work 'unregister'
+})
+$btnLaunch.Add_Click({
+    Start-Work 'launch'
+})
+$btnFolder.Add_Click({
+    if (Test-Path -LiteralPath $txtRoot.Text) { Start-Process explorer.exe $txtRoot.Text }
+})
+
+$txtRoot.Add_TextChanged({
+    Update-InstalledInfo
+    Update-UiFromIni
+})
+
+# ---------------------------------------------------------------- 启动
+
+$exeIcon = Join-Path $PSScriptRoot 'App\msedge.exe'
+if (Test-Path -LiteralPath $exeIcon) {
+    try { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exeIcon) } catch { }
+}
+
+Update-InstalledInfo
+Update-UiFromIni
+Add-Log 'info' '欢迎使用便携版 Edge 控制台'
+Add-Log 'info' '「一键部署 / 更新」= 下载最新版 Edge + 解包 + 注入 Chrome++ + 应用上面的标签页设置'
+Add-Log 'info' 'Edge 升级后重跑一次会自动重新注入；「设为默认浏览器」写在当前用户注册表，不需要管理员'
+
+[void]$form.ShowDialog()
