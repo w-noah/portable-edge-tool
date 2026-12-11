@@ -37,6 +37,9 @@ static class BrowserEntry
         sb.Append("--user-data-dir=\"").Append(dataDir).Append("\" ");
         sb.Append("--disk-cache-dir=\"").Append(cacheDir).Append("\" ");
         sb.Append("--profile-directory=Default --no-first-run --no-default-browser-check");
+        // 关掉 Edge 的渲染进程 AppContainer 沙箱：它不允许加载注入的 Chrome++（version-x64.dll），
+        // 否则渲染进程起不来，页面直接报 STATUS_ACCESS_DENIED（换过数据目录的 profile 更容易触发）
+        sb.Append(" --disable-features=WinSboxNoFakeGdiInit,RendererAppContainer");
         foreach (string a in args)
         {
             if (a == null) continue;

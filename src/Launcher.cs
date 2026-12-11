@@ -21,7 +21,7 @@ using System.Windows.Forms;
 static class Launcher
 {
     const string AppName = "PortableEdgeTool";
-    const string Version = "1.3.0";
+    const string Version = "1.3.1";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {

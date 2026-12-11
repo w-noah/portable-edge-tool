@@ -78,6 +78,12 @@ build.ps1                   编译脚本
 
 ## 变更记录
 
+**1.3.1**
+
+- 修掉页面整片报 `STATUS_ACCESS_DENIED`（Edge 错误页「无法打开此页」）：Edge 有一条灰度策略会把渲染进程放进 **AppContainer** 沙箱，而 AppContainer 不允许加载注入进去的 Chrome++（`version-x64.dll`），渲染进程起不来，所有网页都会打不开。现在启动时统一带 `--disable-features=WinSboxNoFakeGdiInit,RendererAppContainer`：单文件入口、`启动 Edge.cmd`、快捷方式、注册表命令，以及新生成的 `chrome++.ini` 里的 `command_line` 都带上了。
+- 这个故障**只在某些数据目录上出现**，跟安装无关：是否启用 AppContainer 记在 `<数据目录>\Local State` 的 `edge.mitigation_manager` 里（`renderer_app_container_compatible_count` 累积到一定次数就会打开），所以"换个别人的 Data 过来"才会踩到，旧数据、全新目录都是好的。换数据目录后如果又出现同样的错误页，就是这个开关被别的途径覆盖了，先确认进程命令行里有 `RendererAppContainer`。
+- 已有配置的 `chrome++.ini` 不会被改动，用户自己的设置与注释原样保留。
+
 **1.3.0**
 
 - 改成 MyChrome 那种**单一入口**：`HKCU\Software\Clients\StartMenuInternet\PortableEdge`、`PortableEdgeURL` / `PortableEdgeHTML` 两个 ProgId、`启动 Edge.lnk`、`启动 Edge.cmd`、`msedge.exe.lnk` 全部指向 `PortableEdge.exe`，注册表里不再出现 `msedge.exe` 的路径。系统、其它程序、桌面 `.url`、快捷方式现在走的是同一条链路。

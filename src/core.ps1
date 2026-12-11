@@ -23,6 +23,11 @@ $script:EdgeUa      = 'Microsoft Edge Update/1.3.183.29;winhttp'
 $script:CpRepo      = 'https://github.com/Bush2021/chrome_plus'
 $script:BrowserKey  = 'PortableEdge'
 $script:BrowserName = '便携版 Edge'
+
+# Chromium 启动开关。RendererAppContainer 必须关掉：Edge 的「渲染进程 AppContainer 沙箱」
+# 不允许加载注入进去的 Chrome++（version-x64.dll），渲染进程起不来时页面会报 STATUS_ACCESS_DENIED。
+# 换过数据目录的 profile 更容易触发，因为 AppContainer 的灰度状态记在 <数据目录>\Local State 里。
+$script:ExtraSwitches = '--disable-features=WinSboxNoFakeGdiInit,RendererAppContainer'
 $script:LogSink     = $null
 $script:ProgressSink = $null
 $script:SevenZip    = $null
@@ -588,7 +593,7 @@ function Write-ChromePlusIni {
 [general]
 data_dir=%app%\..\Data
 cache_dir=%app%\..\Cache
-command_line=--no-first-run --no-default-browser-check
+command_line=--no-first-run --no-default-browser-check --disable-features=WinSboxNoFakeGdiInit,RendererAppContainer
 suppress_false_upgrade_notification=1
 ignore_policies=0
 
@@ -957,7 +962,8 @@ function Start-PortableEdge {
         "--disk-cache-dir=$(& $q $script:CacheDir)",
         "--profile-directory=$(& $q 'Default')",
         '--no-first-run',
-        '--no-default-browser-check'
+        '--no-default-browser-check',
+        $script:ExtraSwitches
     )
     $all = @($base + $Arguments)
     Start-Process -FilePath $exe -ArgumentList $all | Out-Null
@@ -1003,7 +1009,7 @@ if not exist "%HERE%App\msedge.exe" (
     pause
     exit /b 1
 )
-start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%HERE%Cache" --profile-directory="Default" --no-first-run --no-default-browser-check %*
+start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%HERE%Cache" --profile-directory="Default" --no-first-run --no-default-browser-check --disable-features=WinSboxNoFakeGdiInit,RendererAppContainer %*
 "@
     }
     [IO.File]::WriteAllText($cmd, $content, $gbk)
@@ -1021,7 +1027,7 @@ start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%
                 $s.IconLocation = "$entry,0"
             } else {
                 $s.TargetPath = Join-Path $script:AppDir 'msedge.exe'
-                $s.Arguments = '--user-data-dir="{0}" --disk-cache-dir="{1}" --profile-directory="Default" --no-first-run --no-default-browser-check' -f $script:DataDir, $script:CacheDir
+                $s.Arguments = '--user-data-dir="{0}" --disk-cache-dir="{1}" --profile-directory="Default" --no-first-run --no-default-browser-check --disable-features=WinSboxNoFakeGdiInit,RendererAppContainer' -f $script:DataDir, $script:CacheDir
                 $s.WorkingDirectory = $script:AppDir
                 $s.IconLocation = "$($script:AppDir)\msedge.exe,0"
             }
@@ -1108,7 +1114,7 @@ function Get-BrowserCommand {
     }
     # 没有单文件 exe（例如直接跑 ps1）才退回旧写法
     $exe = Join-Path $script:AppDir 'msedge.exe'
-    return '"{0}" --user-data-dir="{1}" --disk-cache-dir="{2}" --profile-directory="Default" --no-first-run --no-default-browser-check "%1"' -f `
+    return '"{0}" --user-data-dir="{1}" --disk-cache-dir="{2}" --profile-directory="Default" --no-first-run --no-default-browser-check --disable-features=WinSboxNoFakeGdiInit,RendererAppContainer "%1"' -f `
         $exe, $script:DataDir, $script:CacheDir
 }
 
