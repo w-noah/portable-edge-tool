@@ -1,5 +1,8 @@
 # 便携 Edge 控制台（PortableEdge）
 
+[![build](https://github.com/w-noah/portable-edge-tool/actions/workflows/build.yml/badge.svg)](https://github.com/w-noah/portable-edge-tool/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/w-noah/portable-edge-tool)](https://github.com/w-noah/portable-edge-tool/releases/latest)
+
 Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装包并解包成绿色版，注入 [Chrome++](https://github.com/Bush2021/chrome_plus) 的标签页增强，注册成系统可选的默认浏览器。整个工具只有一个 exe。
 
 界面参考 [MyChrome](https://github.com/drsamonline/MyChrome) 的布局，功能上补了 Chrome++ 在 Edge 上缺失的部分。
@@ -23,7 +26,7 @@ Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装
 
 ## 使用
 
-从 [Releases](../../releases/latest) 下载 `便携Edge.exe`，双击即可，不需要安装，不写注册表（除非你点「设为默认浏览器」）。
+从 [Releases](https://github.com/w-noah/portable-edge-tool/releases/latest) 下载 `PortableEdge.exe`，双击即可，不需要安装，不写注册表（除非你点「设为默认浏览器」）。本地自己构建的产物名是 `dist\便携Edge.exe`，内容一样。
 
 首次运行会把 PowerShell 脚本释放到 `%LOCALAPPDATA%\PortableEdgeTool`，之后每次启动只在内容变化时重写。
 
@@ -34,13 +37,13 @@ Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装
 同一个 exe 带参数就是命令行模式：
 
 ```powershell
-.\便携Edge.exe -Root "D:\Program Files\edge" -Channel Stable -Arch x64
-.\便携Edge.exe -OpenUrlNewTab 2 -OpenBookmarkNewTab 1 -NewTabDisable 1
-.\便携Edge.exe -ChromePlusOnly -Force
-.\便携Edge.exe -ChromePlusOnly -ReplaceChromePlusDll   # 换回官方 DLL
-.\便携Edge.exe -Register      # 注册为可选默认浏览器
-.\便携Edge.exe -Unregister
-.\便携Edge.exe -Launch
+.\PortableEdge.exe -Root "D:\Program Files\edge" -Channel Stable -Arch x64
+.\PortableEdge.exe -OpenUrlNewTab 2 -OpenBookmarkNewTab 1 -NewTabDisable 1
+.\PortableEdge.exe -ChromePlusOnly -Force
+.\PortableEdge.exe -ChromePlusOnly -ReplaceChromePlusDll   # 换回官方 DLL
+.\PortableEdge.exe -Register      # 注册为可选默认浏览器
+.\PortableEdge.exe -Unregister
+.\PortableEdge.exe -Launch
 ```
 
 ## 构建
