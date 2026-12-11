@@ -80,6 +80,11 @@ build.ps1                   编译脚本
 
 ## 变更记录
 
+**1.5.3**
+
+- 给入口 exe 补上 Windows 版本资源（`FileDescription` / `ProductName` = `Microsoft Edge`、文件版本 = 工具版本）。1.5.2 及以前的 exe 这三项是空的，属性对话框、任务栏悬停提示、任务管理器里就显示成一串不成样子的名字，这也是同一份 Edge 在有些地方显示 `Microsoft Edge`、有些地方显示 `Microsoft Edge Internal` 的直接原因：浏览器本体 `App\msedge.exe` 的 `FileDescription` 是 `Microsoft Edge`，空描述的入口 exe 则由系统按 AUMID 回退去猜。
+- 顺带记一下试过又放弃的路子：把 `App\msedge.exe` 改名为 `PortableEdgeCore.exe` 想让"进程本体就是入口"。实测这个 Edge 版本改名后进程直接退出（独立 `--user-data-dir` 也是 0 进程、无窗口），说明它按镜像文件名做了自检，改名这条路在本版行不通，所以入口 + `App\msedge.exe` 的分层结构保持不变。
+
 **1.5.2**
 
 - 固定项的 AUMID 丢了会被补回来：Explorer 重启后任务栏固定项会重建，`PortableEdge.lnk` 上的 `System.AppUserModel.ID` 可能变成空值，这样它跟运行中窗口（`ChromePlusNext.<哈希>`）对不上，任务栏就会多出一个按钮。以前只要目标路径已经是入口 exe 就直接跳过，现在会读一遍固定项上的实际 AUMID，不一致才重写。
