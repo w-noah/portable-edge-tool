@@ -21,7 +21,7 @@ using System.Windows.Forms;
 static class Launcher
 {
     const string AppName = "PortableEdgeTool";
-    const string Version = "1.3.1";
+    const string Version = "1.3.2";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {
@@ -67,6 +67,10 @@ static class Launcher
             }
             else
             {
+                // 换了新版本 exe 时，顺手把内嵌脚本刷到同一个版本，
+                // 免得用户只点浏览器入口、从不开界面，脚本一直是旧的。
+                if (ScriptsStale()) TryRefreshScripts();
+
                 int rc = BrowserEntry.Launch(root, args);
                 if (rc == 0) return;
                 if (rc == -1) { gui = true; } // 目录里没有 msedge.exe，退回界面
@@ -175,6 +179,33 @@ static class Launcher
             }
         }
         catch { return null; }
+    }
+
+    // %LOCALAPPDATA%\PortableEdgeTool 里的脚本版本跟本 exe 不一致（或版本号文件缺失）
+    static bool ScriptsStale()
+    {
+        try
+        {
+            string work = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+            if (!Directory.Exists(work)) return false;
+            string vf = Path.Combine(work, "version.txt");
+            if (!File.Exists(vf)) return true;
+            return File.ReadAllText(vf).Trim() != Version;
+        }
+        catch { return false; }
+    }
+
+    // 刷新失败不影响启动，静默处理
+    static void TryRefreshScripts()
+    {
+        try
+        {
+            string work = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+            ExtractResources(work);
+        }
+        catch { }
     }
 
     static void ExtractResources(string work)

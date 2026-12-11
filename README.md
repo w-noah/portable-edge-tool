@@ -78,6 +78,11 @@ build.ps1                   编译脚本
 
 ## 变更记录
 
+**1.3.2**
+
+- 直接双击 exe 打开浏览器时，如果 `%LOCALAPPDATA%\PortableEdgeTool` 里的脚本还是旧版本，会顺手按本 exe 的内嵌副本刷新一遍。以前只有打开界面或走命令行才会释放脚本，只点浏览器入口的用户换了新版 exe 后，脚本会一直停在旧版本。
+- 刷新失败不影响启动。
+
 **1.3.1**
 
 - 修掉页面整片报 `STATUS_ACCESS_DENIED`（Edge 错误页「无法打开此页」）：Edge 有一条灰度策略会把渲染进程放进 **AppContainer** 沙箱，而 AppContainer 不允许加载注入进去的 Chrome++（`version-x64.dll`），渲染进程起不来，所有网页都会打不开。现在启动时统一带 `--disable-features=WinSboxNoFakeGdiInit,RendererAppContainer`：单文件入口、`启动 Edge.cmd`、快捷方式、注册表命令，以及新生成的 `chrome++.ini` 里的 `command_line` 都带上了。
