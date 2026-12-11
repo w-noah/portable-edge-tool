@@ -239,6 +239,12 @@ static class Taskbar
         if (!Directory.Exists(pinned)) return;
 
         string launcher = Launcher.SelfExe;
+
+        // 只有"本 exe 就在安装目录里"时才有资格改固定项。
+        // 否则用户从下载目录、U 盘、临时文件夹跑一个副本，会把固定项改成那个副本的路径，
+        // 副本一删任务栏图标就废了（之前确实踩过）。
+        if (!UnderRoot(launcher, root)) return;
+
         foreach (string lnk in Directory.GetFiles(pinned, "*.lnk"))
         {
             try
@@ -246,6 +252,7 @@ static class Taskbar
                 string target = ReadTarget(lnk);
                 if (string.IsNullOrEmpty(target)) continue;
                 if (!UnderRoot(target, root)) continue;
+                if (string.Equals(target, launcher, StringComparison.OrdinalIgnoreCase)) continue;
 
                 Shortcut.Write(lnk, launcher, "", root, launcher + ",0", aumid);
             }
