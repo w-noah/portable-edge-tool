@@ -931,6 +931,7 @@ function Start-PortableEdge {
     $base = @(
         "--user-data-dir=$(& $q $script:DataDir)",
         "--disk-cache-dir=$(& $q $script:CacheDir)",
+        "--profile-directory=$(& $q 'Default')",
         '--no-first-run',
         '--no-default-browser-check'
     )
@@ -952,7 +953,7 @@ if not exist "%HERE%App\msedge.exe" (
     pause
     exit /b 1
 )
-start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%HERE%Cache" --no-first-run --no-default-browser-check %*
+start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%HERE%Cache" --profile-directory="Default" --no-first-run --no-default-browser-check %*
 '@
     [IO.File]::WriteAllText($cmd, $content, $gbk)
 
@@ -963,11 +964,23 @@ start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%
             $sh = New-Object -ComObject WScript.Shell
             $s = $sh.CreateShortcut($lnk)
             $s.TargetPath = Join-Path $script:AppDir 'msedge.exe'
-            $s.Arguments = '--user-data-dir="{0}" --disk-cache-dir="{1}" --no-first-run --no-default-browser-check' -f $script:DataDir, $script:CacheDir
+            $s.Arguments = '--user-data-dir="{0}" --disk-cache-dir="{1}" --profile-directory="Default" --no-first-run --no-default-browser-check' -f $script:DataDir, $script:CacheDir
             $s.WorkingDirectory = $script:AppDir
             $s.IconLocation = "$($script:AppDir)\msedge.exe,0"
             $s.Description = '便携版 Edge'
             $s.Save()
+
+            # 顺手把「直接拖 msedge.exe 出来生成的那种没带参数」的快捷方式补齐，
+            # 否则从它启动会绕过配置目录，或被 Edge 记成另一个 profile
+            foreach ($stray in @((Join-Path $script:Root 'msedge.exe.lnk'), (Join-Path $script:Root 'edge.lnk'))) {
+                if (Test-Path -LiteralPath $stray) {
+                    $ss = $sh.CreateShortcut($stray)
+                    $ss.Arguments = $s.Arguments
+                    $ss.WorkingDirectory = $s.WorkingDirectory
+                    $ss.IconLocation = $s.IconLocation
+                    $ss.Save()
+                }
+            }
         } catch { Write-Info "快捷方式没建成：$($_.Exception.Message)" }
     }
 
@@ -1026,7 +1039,7 @@ start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File
 function Get-BrowserCommand {
     $exe = Join-Path $script:AppDir 'msedge.exe'
     # 注册表里的启动命令：带便携配置目录，%1 是 Windows 传进来的网址或文件
-    return '"{0}" --user-data-dir="{1}" --disk-cache-dir="{2}" --no-first-run --no-default-browser-check "%1"' -f `
+    return '"{0}" --user-data-dir="{1}" --disk-cache-dir="{2}" --profile-directory="Default" --no-first-run --no-default-browser-check "%1"' -f `
         $exe, $script:DataDir, $script:CacheDir
 }
 
