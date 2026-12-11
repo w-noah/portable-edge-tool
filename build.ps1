@@ -27,6 +27,7 @@ $out = Join-Path $OutDir '便携Edge.exe'
 $args += "/out:$out"
 $args += (Join-Path $root 'src\Launcher.cs')
 $args += (Join-Path $root 'src\BrowserEntry.cs')
+$args += (Join-Path $root 'src\UpdateCheck.cs')
 
 $log = & $csc $args 2>&1
 if ($log) { $log | ForEach-Object { Write-Host $_ } }

@@ -985,6 +985,11 @@ function Write-Launcher {
 [Taskbar]
 ; 任务栏按钮 / 右键跳转列表上显示的名字
 DisplayName=Microsoft Edge
+
+[Update]
+; 多久查一次 Edge 有没有新版本（小时）。0 = 每次启动都查，写 -1 关闭检测
+; 检测是在浏览器起来之后另起一个隐藏进程做的，不占启动时间
+CheckIntervalHours=24
 "@
         [IO.File]::WriteAllText($iniFile, $iniText, (New-Object Text.UTF8Encoding($true)))
     }

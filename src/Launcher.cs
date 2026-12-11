@@ -23,7 +23,7 @@ static class Launcher
 {
     const string AppName = "PortableEdgeTool";   // 旧版本放脚本的目录名，现在只用于迁移
     const string WorkFolderName = "PortableEdge"; // 脚本目录：跟 exe 同级
-    const string Version = "1.4.0";
+    const string Version = "1.5.0";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {
@@ -56,6 +56,13 @@ static class Launcher
         string exeDir = Path.GetDirectoryName(Application.ExecutablePath);
 
         string first = args.Length > 0 ? (args[0] ?? "").ToLowerInvariant() : "";
+
+        // 新版本检测的隐藏子进程：查完就自己退出，不碰浏览器、不碰界面
+        if (first == "-checkupdate")
+        {
+            UpdateCheck.Run(args.Length > 1 ? args[1] : "");
+            return;
+        }
         bool gui = first == "-gui" || first == "--gui" || first == "-set" || first == "--settings";
         bool cli = !gui && args.Length > 0 && Array.IndexOf(ToolSwitches, first) >= 0;
 
@@ -74,7 +81,12 @@ static class Launcher
                 if (ScriptsStale()) TryRefreshScripts();
 
                 int rc = BrowserEntry.Launch(root, args);
-                if (rc == 0) return;
+                if (rc == 0)
+                {
+                    // 浏览器已经起来了，这里的动作只读一个小文件；到点了才起隐藏子进程去查
+                    UpdateCheck.MaybeSchedule(root);
+                    return;
+                }
                 if (rc == -1) { gui = true; } // 目录里没有 msedge.exe，退回界面
                 else
                 {
@@ -164,6 +176,24 @@ static class Launcher
     // ---------------------------------------------------------------- 脚本目录
 
     static string workDir;
+
+    // 只打听到脚本目录在哪，不创建、不试写 —— 给启动路径上的轻量判断用
+    public static string WorkDirPeek()
+    {
+        try
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(SelfExe), WorkFolderName);
+            if (Directory.Exists(dir)) return dir;
+        }
+        catch { }
+        try
+        {
+            string legacy = LegacyWorkDir();
+            if (Directory.Exists(legacy)) return legacy;
+        }
+        catch { }
+        return null;
+    }
 
     static string LegacyWorkDir()
     {

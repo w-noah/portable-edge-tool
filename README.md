@@ -72,12 +72,20 @@ src/BrowserEntry.cs         浏览器入口：拼便携参数拉起 msedge.exe�
 src/core.ps1                核心：下载/解包 Edge、注入 Chrome++、改 ini、写注册表
 src/EdgePortable-GUI.ps1    WinForms 界面
 src/EdgePortable.ps1        命令行入口
+src/UpdateCheck.cs          新版本检测：本地/云端版本比对 + 托盘气泡，藏在启动路径之外
 assets/edge.ico             图标（从 msedge.exe 资源里提取）
 build.ps1                   编译脚本
-（运行后生成）PortableEdge\  exe 同级目录，放释放出来的 ps1、version.txt、last-root.txt、packages\
+（运行后生成）PortableEdge\  exe 同级目录，放释放出来的 ps1、version.txt、last-root.txt、update.state、packages\
 ```
 
 ## 变更记录
+
+**1.5.0**
+
+- 加了**新版本检测**（思路照 MyChrome）：本地版本读 `App\.edge-version`（没有就看 `msedge.dll` 的文件版本），云端版本问微软 Edge Update 的官方接口，两者不一致就在托盘弹气泡「Edge 有新版本 x.y.z」，点气泡直接开控制台更新。
+- **不占启动时间**：浏览器照样由 exe 立刻拉起、exe 立刻退出；只有「上次检查距今超过间隔」时，才另起一个隐藏的 `-checkupdate` 子进程去查，那个进程 4 秒超时、查完写 `PortableEdge\update.state` 和 `update.log` 就退出。双击到浏览器出来这一段，唯一多出来的动作是读一次几十字节的 `update.state`。
+- 间隔在 `portableedge.ini` 的 `[Update] CheckIntervalHours`（默认 24 小时；`0` = 每次启动都查；负数 = 关掉）。同一个版本只提醒一次。
+- 老版本 ini 没有这个段也不影响，按默认 24 小时走。
 
 **1.4.0**
 
