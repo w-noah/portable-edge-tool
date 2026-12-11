@@ -32,7 +32,7 @@ Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装
 
 从 [Releases](https://github.com/w-noah/portable-edge-tool/releases/latest) 下载 `PortableEdge.exe`，双击即可，不需要安装，不写注册表（除非你点「设为默认浏览器」）。本地自己构建的产物名是 `dist\便携Edge.exe`，内容一样。
 
-首次运行会把 PowerShell 脚本释放到 `%LOCALAPPDATA%\PortableEdgeTool`，之后每次启动只在内容变化时重写。
+首次运行会把 PowerShell 脚本释放到 **exe 同级的 `PortableEdge` 文件夹**（例如 `C:\ruanjian\edge\PortableEdge\`），之后每次启动只在内容变化时重写。那个文件夹写不进去时（例如装在 `Program Files` 下没有管理员权限）才退回 `%LOCALAPPDATA%\PortableEdgeTool`。
 
 界面里选好安装目录（例如 `D:\Program Files\edge`）→「一键部署 / 更新」。已经装过的话它会认得现有配置，回填到界面上。
 
@@ -74,13 +74,21 @@ src/EdgePortable-GUI.ps1    WinForms 界面
 src/EdgePortable.ps1        命令行入口
 assets/edge.ico             图标（从 msedge.exe 资源里提取）
 build.ps1                   编译脚本
+（运行后生成）PortableEdge\  exe 同级目录，放释放出来的 ps1、version.txt、last-root.txt、packages\
 ```
 
 ## 变更记录
 
+**1.4.0**
+
+- 脚本目录从 `%LOCALAPPDATA%\PortableEdgeTool`（藏得深，找不着也赖着 C 盘）换到 **exe 同级的 `PortableEdge` 文件夹**：`PortableEdge.exe` 旁边直接多一个 `PortableEdge\`，里面是 `core.ps1`、`EdgePortable.ps1`、`EdgePortable-GUI.ps1`、`version.txt`、`last-root.txt`、`packages\`。
+- 旧目录里的 `last-root.txt`（上次装在哪个盘）会自动搬过来，升级后不用重新选安装目录；旧目录本身不再写入，可以手动删掉。
+- exe 所在目录不可写时（例如装进 `Program Files`）仍旧退回 `%LOCALAPPDATA%\PortableEdgeTool`，不会因为写不进去而打不开。
+- 界面里默认安装目录改成脚本目录的上一级（也就是 exe 所在目录），不再默认往工具自己身上装。
+
 **1.3.2**
 
-- 直接双击 exe 打开浏览器时，如果 `%LOCALAPPDATA%\PortableEdgeTool` 里的脚本还是旧版本，会顺手按本 exe 的内嵌副本刷新一遍。以前只有打开界面或走命令行才会释放脚本，只点浏览器入口的用户换了新版 exe 后，脚本会一直停在旧版本。
+- 直接双击 exe 打开浏览器时，如果脚本目录里的脚本还是旧版本，会顺手按本 exe 的内嵌副本刷新一遍。以前只有打开界面或走命令行才会释放脚本，只点浏览器入口的用户换了新版 exe 后，脚本会一直停在旧版本。
 - 刷新失败不影响启动。
 
 **1.3.1**

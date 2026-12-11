@@ -15,8 +15,10 @@ $ErrorActionPreference = 'Stop'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 try { Add-Type -AssemblyName System.Net.Http -ErrorAction Stop } catch { }
 
-# 工具自身所在目录（core.ps1 所在的文件夹），启动器用得到
+# 工具自身所在目录（core.ps1 所在的文件夹），启动器用得到。
+# exe 改过布局后这里就是 <exe 所在目录>\PortableEdge，exe 本身在它的上一级。
 $script:ToolDir = $PSScriptRoot
+$script:ToolParent = Split-Path -Parent $script:ToolDir
 
 $script:EdgeApiBase = 'https://msedge.api.cdp.microsoft.com'
 $script:EdgeUa      = 'Microsoft Edge Update/1.3.183.29;winhttp'
@@ -34,10 +36,10 @@ $script:SevenZip    = $null
 
 # ---------------------------------------------------------------- 上次的安装目录
 
-# 记住上次部署到哪，避免不带参数时把 Edge 装进 %LOCALAPPDATA%
+# 记住上次部署到哪，避免不带参数时把 Edge 装进脚本自己的文件夹
 function Get-LastRootPath {
     try {
-        $f = Join-Path $env:LOCALAPPDATA 'PortableEdgeTool\last-root.txt'
+        $f = Join-Path $script:ToolDir 'last-root.txt'
         if (Test-Path -LiteralPath $f) {
             $v = (Get-Content -LiteralPath $f -Raw)
             if ($v) { return $v.Trim() }
@@ -49,7 +51,7 @@ function Get-LastRootPath {
 function Set-LastRootPath([string]$Path) {
     if (-not $Path) { return }
     try {
-        $d = Join-Path $env:LOCALAPPDATA 'PortableEdgeTool'
+        $d = $script:ToolDir
         if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
         [IO.File]::WriteAllText((Join-Path $d 'last-root.txt'), $Path, (New-Object Text.UTF8Encoding($false)))
     } catch { }
@@ -95,7 +97,9 @@ function Set-EdgeContext {
         (Join-Path $script:Root 'PortableEdge.exe'),
         (Join-Path $script:Root '便携Edge.exe'),
         (Join-Path $script:ToolDir 'PortableEdge.exe'),
-        (Join-Path $script:ToolDir '便携Edge.exe')
+        (Join-Path $script:ToolDir '便携Edge.exe'),
+        (Join-Path $script:ToolParent 'PortableEdge.exe'),
+        (Join-Path $script:ToolParent '便携Edge.exe')
     )) {
         if (Test-Path -LiteralPath $cand) { $script:LauncherExe = $cand; break }
     }

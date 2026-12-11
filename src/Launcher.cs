@@ -16,12 +16,14 @@ using System.Windows.Forms;
 //   PortableEdge.exe -ChromePlusOnly 等  转给命令行脚本
 //
 // core.ps1 / EdgePortable.ps1 / EdgePortable-GUI.ps1 作为内嵌资源编进本程序，
-// 运行时就地释放到 %LOCALAPPDATA%\PortableEdgeTool 再调用，因此整个工具只有一个 exe。
+// 运行时就地释放到 exe 同级的 PortableEdge 文件夹再调用，因此整个工具只有一个 exe。
+// （那个文件夹不可写时才退回 %LOCALAPPDATA%\PortableEdgeTool，装进 Program Files 也不会坏。）
 // 本程序是 Windows 子系统程序，自身不创建控制台，双击不会闪黑框。
 static class Launcher
 {
-    const string AppName = "PortableEdgeTool";
-    const string Version = "1.3.2";
+    const string AppName = "PortableEdgeTool";   // 旧版本放脚本的目录名，现在只用于迁移
+    const string WorkFolderName = "PortableEdge"; // 脚本目录：跟 exe 同级
+    const string Version = "1.4.0";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {
@@ -86,9 +88,8 @@ static class Launcher
         string work;
         try
         {
-            work = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
-            Directory.CreateDirectory(work);
+            work = WorkDir();
+            if (work == null) throw new Exception("exe 同级目录与 %LOCALAPPDATA% 都写不进去");
             ExtractResources(work);
         }
         catch (Exception ex)
@@ -146,14 +147,74 @@ static class Launcher
     {
         try
         {
-            string f = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                AppName, "last-root.txt");
-            if (!File.Exists(f)) return null;
-            string v = File.ReadAllText(f).Trim();
-            return v.Length > 0 ? v : null;
+            string work = WorkDir();
+            foreach (string f in new string[] {
+                work == null ? null : Path.Combine(work, "last-root.txt"),
+                Path.Combine(LegacyWorkDir(), "last-root.txt") })
+            {
+                if (string.IsNullOrEmpty(f) || !File.Exists(f)) continue;
+                string v = File.ReadAllText(f).Trim();
+                if (v.Length > 0) return v;
+            }
         }
-        catch { return null; }
+        catch { }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- 脚本目录
+
+    static string workDir;
+
+    static string LegacyWorkDir()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+    }
+
+    // 优先 exe 同级的 PortableEdge 文件夹（用户一眼能找到）；
+    // 那儿不可写（比如装在 Program Files 下、没有管理员权限）才退回 %LOCALAPPDATA%，保证一定能跑。
+    static string WorkDir()
+    {
+        if (workDir != null) return workDir;
+        try
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(SelfExe), WorkFolderName);
+            Directory.CreateDirectory(dir);
+            string probe = Path.Combine(dir, ".writable");
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+            workDir = dir;
+        }
+        catch { }
+        if (workDir == null)
+        {
+            try
+            {
+                string dir = LegacyWorkDir();
+                Directory.CreateDirectory(dir);
+                workDir = dir;
+            }
+            catch { }
+        }
+        if (workDir != null) MigrateLastRoot(workDir);
+        return workDir;
+    }
+
+    // 老版本把 last-root.txt 放在 %LOCALAPPDATA%\PortableEdgeTool，换到新目录时搬过来，
+    // 免得升级后忘了上次装在哪、又往别处装一份
+    static void MigrateLastRoot(string dir)
+    {
+        try
+        {
+            string target = Path.Combine(dir, "last-root.txt");
+            if (File.Exists(target)) return;
+            string legacy = Path.Combine(LegacyWorkDir(), "last-root.txt");
+            if (!File.Exists(legacy)) return;
+            string v = File.ReadAllText(legacy);
+            if (string.IsNullOrWhiteSpace(v)) return;
+            File.WriteAllText(target, v);
+        }
+        catch { }
     }
 
     static string ReadRegisteredRoot()
@@ -181,14 +242,13 @@ static class Launcher
         catch { return null; }
     }
 
-    // %LOCALAPPDATA%\PortableEdgeTool 里的脚本版本跟本 exe 不一致（或版本号文件缺失）
+    // 脚本目录里的版本号跟本 exe 不一致（或版本号文件缺失）
     static bool ScriptsStale()
     {
         try
         {
-            string work = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
-            if (!Directory.Exists(work)) return false;
+            string work = WorkDir();
+            if (work == null || !Directory.Exists(work)) return false;
             string vf = Path.Combine(work, "version.txt");
             if (!File.Exists(vf)) return true;
             return File.ReadAllText(vf).Trim() != Version;
@@ -201,9 +261,8 @@ static class Launcher
     {
         try
         {
-            string work = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
-            ExtractResources(work);
+            string work = WorkDir();
+            if (work != null) ExtractResources(work);
         }
         catch { }
     }

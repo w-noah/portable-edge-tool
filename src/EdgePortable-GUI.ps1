@@ -86,15 +86,18 @@ $txtRoot = New-Object System.Windows.Forms.TextBox
 $txtRoot.Location = New-Object System.Drawing.Point(58, 23)
 $txtRoot.Size = New-Object System.Drawing.Size(596, 25)
 # 默认填上次部署的目录：先看 last-root.txt，再看注册表登记的，都没有才用工具自己的目录
-$script:InitialRoot = $PSScriptRoot
+# 脚本现在放在 <exe 目录>\PortableEdge 里，默认安装目录就用它的上一级
+$toolDir = $PSScriptRoot
+$toolParent = Split-Path -Parent $toolDir
+$script:InitialRoot = if ($toolParent) { $toolParent } else { $toolDir }
 try {
-    $lr = Join-Path $env:LOCALAPPDATA 'PortableEdgeTool\last-root.txt'
+    $lr = Join-Path $toolDir 'last-root.txt'
     if (Test-Path -LiteralPath $lr) {
         $v = (Get-Content -LiteralPath $lr -Raw)
         if ($v) { $script:InitialRoot = $v.Trim() }
     }
 } catch { }
-if ($script:InitialRoot -eq $PSScriptRoot) {
+if ($script:InitialRoot -eq $toolParent) {
     try {
         $cmd = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Clients\StartMenuInternet\PortableEdge\shell\open\command' -ErrorAction Stop).'(default)'
         if ($cmd -match '"([^"]+?\\msedge\.exe)"') { $script:InitialRoot = Split-Path -Parent (Split-Path -Parent $Matches[1]) }
@@ -550,7 +553,7 @@ $txtRoot.Add_TextChanged({
 
 # ---------------------------------------------------------------- 启动
 
-$exeIcon = Join-Path $PSScriptRoot 'App\msedge.exe'
+$exeIcon = Join-Path $txtRoot.Text 'App\msedge.exe'
 if (Test-Path -LiteralPath $exeIcon) {
     try { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exeIcon) } catch { }
 }
