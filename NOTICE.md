@@ -26,7 +26,8 @@
 **4. MyChrome — [drsamonline/MyChrome](https://github.com/drsamonline/MyChrome)** · GPL-3.0
 
 - 参考内容：界面布局与操作流程（选安装目录 / 选通道 / 一键部署 / 启动浏览器）、`App\` + `Data\` + `Cache\` 的便携目录结构，以及「自动从官方更新服务下载浏览器包再解包」这一整体思路。
-- 本项目为独立实现：C# 启动器 + PowerShell 核心逻辑，接口调用、解包流程、注入方式均自行编写，未包含或改写 MyChrome 的任何源代码。如果你认为存在实质性代码重合，请开 issue，我会核对后修正署名或调整实现。
+- 本项目为独立实现：C# 启动器 + PowerShell 核心逻辑，接口调用、解包流程、注入方式均自行编写，未包含或改写 MyChrome 的任何源代码。
+- `1.3.0` 起的"单一入口"结构借鉴了它 `MyBrowser.exe` 的做法（一个 exe 充当浏览器入口：转发命令行参数、读窗口的 AppUserModelID、据此整理任务栏固定项）。这部分同样是按它的**行为**用 C# 重写的（`src/BrowserEntry.cs`），没有搬运 AutoIt 源码。如果你认为存在实质性代码重合，请开 issue，我会核对后修正署名或调整实现。
 
 **5. Chrome++ 原始作者 shuax**
 

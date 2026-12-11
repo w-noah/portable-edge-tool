@@ -16,7 +16,7 @@ $icon = Join-Path $root 'assets\edge.ico'
 if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $root 'src\edge.ico' }
 
 $scripts = @('core.ps1', 'EdgePortable.ps1', 'EdgePortable-GUI.ps1')
-$args = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+')
+$args = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/codepage:65001')
 if (Test-Path -LiteralPath $icon) { $args += "/win32icon:$icon" }
 foreach ($s in $scripts) {
     $p = Join-Path $root "src\$s"
@@ -26,6 +26,7 @@ foreach ($s in $scripts) {
 $out = Join-Path $OutDir '便携Edge.exe'
 $args += "/out:$out"
 $args += (Join-Path $root 'src\Launcher.cs')
+$args += (Join-Path $root 'src\BrowserEntry.cs')
 
 $log = & $csc $args 2>&1
 if ($log) { $log | ForEach-Object { Write-Host $_ } }

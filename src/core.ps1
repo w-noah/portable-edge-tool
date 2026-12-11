@@ -83,6 +83,18 @@ function Set-EdgeContext {
     $script:VerFile  = Join-Path $script:AppDir '.edge-version'
     $script:CpMarker = Join-Path $script:AppDir '.chromeplus'
 
+    # 浏览器入口：优先用安装目录里的单文件 exe（MyChrome 的 MyBrowser.exe 那种角色），
+    # 所有快捷方式、协议关联、默认浏览器都指它，再由它去拉 msedge.exe
+    $script:LauncherExe = ''
+    foreach ($cand in @(
+        (Join-Path $script:Root 'PortableEdge.exe'),
+        (Join-Path $script:Root '便携Edge.exe'),
+        (Join-Path $script:ToolDir 'PortableEdge.exe'),
+        (Join-Path $script:ToolDir '便携Edge.exe')
+    )) {
+        if (Test-Path -LiteralPath $cand) { $script:LauncherExe = $cand; break }
+    }
+
     if ($Mirrors -and $Mirrors.Count -gt 0) { $script:GhMirror = $Mirrors }
     elseif (-not $script:GhMirror) {
         $script:GhMirror = @('', 'https://ghfast.top/', 'https://gh-proxy.com/', 'https://ghproxy.net/', 'https://github.moeyy.xyz/')
@@ -925,6 +937,18 @@ function Start-PortableEdge {
     $exe = Join-Path $script:AppDir 'msedge.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw '还没有安装 Edge，请先部署。' }
 
+    # 一律从单文件入口进（跟快捷方式、协议关联、默认浏览器同一条路），
+    # 这样边栏/标签页/任务栏看到的是同一个浏览器实例
+    if ($script:LauncherExe) {
+        if ($Arguments -and $Arguments.Count -gt 0) {
+            Start-Process -FilePath $script:LauncherExe -ArgumentList $Arguments | Out-Null
+        } else {
+            Start-Process -FilePath $script:LauncherExe | Out-Null
+        }
+        return
+    }
+
+    # 没有单文件 exe（直接在源码目录跑 ps1）时的兜底
     # 路径里可能带空格（例如 D:\Program Files\edge），Start-Process 的数组形式不会自动加引号，
     # 不加就会被 Edge 截断成 D:\Program，白建一个配置目录，所以这里自己带引号
     $q = { param($v) '"' + $v + '"' }
@@ -943,8 +967,34 @@ function Write-Launcher {
     # .cmd 里带中文，用系统 ANSI（中文机是 GBK）保存，双击运行不会乱码
     $gbk = [Text.Encoding]::GetEncoding(936)
 
+    # 任务栏显示名：默认跟原版一致，免得看出是套壳；想改就编辑这个 ini
+    $iniFile = Join-Path $script:Root 'portableedge.ini'
+    if (-not (Test-Path -LiteralPath $iniFile)) {
+        $iniText = @"
+; 便携版 Edge 的少量设置（其余设置都在 App\chrome++.ini 里）
+[Taskbar]
+; 任务栏按钮 / 右键跳转列表上显示的名字
+DisplayName=Microsoft Edge
+"@
+        [IO.File]::WriteAllText($iniFile, $iniText, (New-Object Text.UTF8Encoding($true)))
+    }
+
+    $entry = if ($script:LauncherExe) { $script:LauncherExe } else { '' }
+
     $cmd = Join-Path $script:Root '启动 Edge.cmd'
-    $content = @'
+    if ($entry) {
+        $content = @"
+@echo off
+setlocal
+if not exist "$($script:AppDir)\msedge.exe" (
+    echo 还没有安装 Edge，请先运行「便携 Edge 控制台」。
+    pause
+    exit /b 1
+)
+start "" "$entry" %*
+"@
+    } else {
+        $content = @"
 @echo off
 setlocal
 set "HERE=%~dp0"
@@ -954,30 +1004,45 @@ if not exist "%HERE%App\msedge.exe" (
     exit /b 1
 )
 start "" "%HERE%App\msedge.exe" --user-data-dir="%HERE%Data" --disk-cache-dir="%HERE%Cache" --profile-directory="Default" --no-first-run --no-default-browser-check %*
-'@
+"@
+    }
     [IO.File]::WriteAllText($cmd, $content, $gbk)
 
-    # 快捷方式：直接指向 msedge.exe，不经过 cmd，双击不会闪黑框（要带参数就还用 启动 Edge.cmd）
+    # 快捷方式：直接指向单文件入口（不经过 cmd，双击不会闪黑框）
     if (Test-Path -LiteralPath (Join-Path $script:AppDir 'msedge.exe')) {
         try {
-            $lnk = Join-Path $script:Root '启动 Edge.lnk'
             $sh = New-Object -ComObject WScript.Shell
+            $lnk = Join-Path $script:Root '启动 Edge.lnk'
             $s = $sh.CreateShortcut($lnk)
-            $s.TargetPath = Join-Path $script:AppDir 'msedge.exe'
-            $s.Arguments = '--user-data-dir="{0}" --disk-cache-dir="{1}" --profile-directory="Default" --no-first-run --no-default-browser-check' -f $script:DataDir, $script:CacheDir
-            $s.WorkingDirectory = $script:AppDir
-            $s.IconLocation = "$($script:AppDir)\msedge.exe,0"
+            if ($entry) {
+                $s.TargetPath = $entry
+                $s.Arguments = ''
+                $s.WorkingDirectory = $script:Root
+                $s.IconLocation = "$entry,0"
+            } else {
+                $s.TargetPath = Join-Path $script:AppDir 'msedge.exe'
+                $s.Arguments = '--user-data-dir="{0}" --disk-cache-dir="{1}" --profile-directory="Default" --no-first-run --no-default-browser-check' -f $script:DataDir, $script:CacheDir
+                $s.WorkingDirectory = $script:AppDir
+                $s.IconLocation = "$($script:AppDir)\msedge.exe,0"
+            }
             $s.Description = '便携版 Edge'
             $s.Save()
 
-            # 顺手把「直接拖 msedge.exe 出来生成的那种没带参数」的快捷方式补齐，
-            # 否则从它启动会绕过配置目录，或被 Edge 记成另一个 profile
+            # 顺手把「直接拖 msedge.exe 出来生成的那种」快捷方式改成走入口，
+            # 否则它们会绕过入口，看上去就像另一个浏览器
             foreach ($stray in @((Join-Path $script:Root 'msedge.exe.lnk'), (Join-Path $script:Root 'edge.lnk'))) {
                 if (Test-Path -LiteralPath $stray) {
                     $ss = $sh.CreateShortcut($stray)
-                    $ss.Arguments = $s.Arguments
-                    $ss.WorkingDirectory = $s.WorkingDirectory
-                    $ss.IconLocation = $s.IconLocation
+                    if ($entry) {
+                        $ss.TargetPath = $entry
+                        $ss.Arguments = ''
+                        $ss.WorkingDirectory = $script:Root
+                        $ss.IconLocation = "$entry,0"
+                    } else {
+                        $ss.Arguments = $s.Arguments
+                        $ss.WorkingDirectory = $s.WorkingDirectory
+                        $ss.IconLocation = $s.IconLocation
+                    }
                     $ss.Save()
                 }
             }
@@ -998,8 +1063,8 @@ if errorlevel 2 goto gui
 powershell -NoProfile -ExecutionPolicy Bypass -File "$ps1" %*
 goto end
 :gui
-if exist "%~dp0便携 Edge 控制台.exe" (
-    start "" "%~dp0便携 Edge 控制台.exe"
+if exist "%~dp0PortableEdge.exe" (
+    start "" "%~dp0PortableEdge.exe" -Gui
 ) else (
     start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$dgui"
 )
@@ -1009,17 +1074,16 @@ pause
 "@
     [IO.File]::WriteAllText($deploy, $dcontent, $gbk)
 
-    # 单独的控制台入口（直接开图形界面）
-    # 有便携 Edge 控制台.exe 就建快捷方式（不闪黑框），没有才退回 .cmd
-    $launcher = Join-Path $script:ToolDir '便携 Edge 控制台.exe'
-    if (Test-Path -LiteralPath $launcher) {
+    # 单独的控制台入口（直接开图形界面）：走同一个 exe，只是带 -Gui
+    if ($entry) {
         try {
             $lnk2 = Join-Path $script:Root '便携 Edge 控制台.lnk'
             $sh  = New-Object -ComObject WScript.Shell
             $s2  = $sh.CreateShortcut($lnk2)
-            $s2.TargetPath = $launcher
-            $s2.WorkingDirectory = $script:ToolDir
-            $s2.IconLocation = "$launcher,0"
+            $s2.TargetPath = $entry
+            $s2.Arguments = '-Gui'
+            $s2.WorkingDirectory = $script:Root
+            $s2.IconLocation = "$entry,0"
             $s2.Description = '便携版 Edge 控制台'
             $s2.Save()
         } catch { Write-Info "控制台快捷方式没建成：$($_.Exception.Message)" }
@@ -1037,8 +1101,13 @@ start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File
 # ---------------------------------------------------------------- 注册为默认浏览器
 
 function Get-BrowserCommand {
+    # 统一入口：注册表里只出现本工具的 exe，参数由它自己补（便携目录、profile 都在里面）
+    # 这样系统、其它程序、.url、快捷方式，全都会走到同一个进程，不会再"有的开系统 Edge"
+    if ($script:LauncherExe) {
+        return '"{0}" "%1"' -f $script:LauncherExe
+    }
+    # 没有单文件 exe（例如直接跑 ps1）才退回旧写法
     $exe = Join-Path $script:AppDir 'msedge.exe'
-    # 注册表里的启动命令：带便携配置目录，%1 是 Windows 传进来的网址或文件
     return '"{0}" --user-data-dir="{1}" --disk-cache-dir="{2}" --profile-directory="Default" --no-first-run --no-default-browser-check "%1"' -f `
         $exe, $script:DataDir, $script:CacheDir
 }
@@ -1050,7 +1119,8 @@ function Register-DefaultBrowser {
     $key  = $script:BrowserKey
     $name = $script:BrowserName
     $cmd  = Get-BrowserCommand
-    $icon = "$exe,0"
+    # 有单文件 exe 就用它自己的图标（内嵌的 Edge 图标），没有才用 msedge.exe 的
+    $icon = if ($script:LauncherExe) { "$($script:LauncherExe),0" } else { "$exe,0" }
 
     # 1. StartMenuInternet（Windows「默认应用」里靠这一项列出浏览器）
     $sm = "HKCU:\Software\Clients\StartMenuInternet\$key"

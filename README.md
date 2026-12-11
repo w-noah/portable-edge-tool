@@ -7,6 +7,8 @@ Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装
 
 界面参考 [MyChrome](https://github.com/drsamonline/MyChrome) 的布局，功能上补了 Chrome++ 在 Edge 上缺失的部分。
 
+入口结构也照它的做法：系统里所有入口都指向本 exe（相当于 MyChrome 的 `MyBrowser.exe`），由它带着便携参数去拉起 `App\msedge.exe`，所以不会出现"换个地方打开就变成另一个浏览器"的情况。
+
 ## 功能
 
 - **自动下载 / 更新 Edge**：直接走微软 Edge 更新服务的官方接口取包，支持稳定版 / 测试版 / 开发版 / 金丝雀，x64 / x86 / arm64，解包成 `App\` + `Data\` + `Cache\` 的便携结构
@@ -14,6 +16,8 @@ Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装
   - 地址栏回车在新前台 / 新后台标签打开，或不拦截
   - 点书签在新前台 / 新后台标签打开，或不拦截
   - 当前就在新标签页时上面两项不生效，可自定义额外视为新标签页的标题
+- **单一入口**：快捷方式、桌面 `.url`、`http/https` 协议关联、默认浏览器命令全部指向 `PortableEdge.exe`；它负责补上 `--user-data-dir` / `--disk-cache-dir` / `--profile-directory` 再启动 `App\msedge.exe`，并把传进来的网址原样转过去
+- **任务栏名字固定**：Chrome++ 会给窗口设一个带哈希的 AppUserModelID（`ChromePlusNext.xxxx`），系统里没登记显示名时任务栏会退回 Edge 内部的品牌串（就是那个 `Microsoft Edge Internal`）。工具启动后读窗口真实 AUMID 并在 `HKCU\Software\Classes\AppUserModelId` 下登记显示名（默认 `Microsoft Edge`，可在 `portableedge.ini` 改），同时把指向 `msedge.exe` 的任务栏固定项改指向入口 exe
 - **设为默认浏览器**：只写 `HKCU`，不需要管理员；卸载时点「取消注册」即可
 - **更新不覆盖你的配置**：`chrome++.ini` 就地增量修改，注释、`[keymapping]` 等自定义节全部保留
 - **优先使用打好的补丁 DLL**：从 [w-noah/chrome_plus](https://github.com/w-noah/chrome_plus) 的 `edge-<版本>` release 拉取，取不到才回退上游官方包
@@ -32,11 +36,15 @@ Windows 上的「便携版 Edge 套壳」工具：自动下载官方 Edge 安装
 
 界面里选好安装目录（例如 `D:\Program Files\edge`）→「一键部署 / 更新」。已经装过的话它会认得现有配置，回填到界面上。
 
+装好之后：**双击 exe 就是打开浏览器**（没装 Edge 时才退回界面）；要改设置，双击 `便携 Edge 控制台.lnk`，也就是 `PortableEdge.exe -Gui`。
+
 ### 命令行
 
 同一个 exe 带参数就是命令行模式：
 
 ```powershell
+.\PortableEdge.exe -Gui          # 打开图形界面
+.\PortableEdge.exe https://example.com   # 用便携版打开（系统调默认浏览器走的就是这条）
 .\PortableEdge.exe -Root "D:\Program Files\edge" -Channel Stable -Arch x64
 .\PortableEdge.exe -OpenUrlNewTab 2 -OpenBookmarkNewTab 1 -NewTabDisable 1
 .\PortableEdge.exe -ChromePlusOnly -Force
@@ -59,7 +67,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ## 结构
 
 ```
-src/Launcher.cs             单文件启动器：释放内嵌脚本 → 拉起 PowerShell
+src/Launcher.cs             单文件启动器：分辨"开浏览器 / 开界面 / 管理命令"，释放内嵌脚本
+src/BrowserEntry.cs         浏览器入口：拼便携参数拉起 msedge.exe、登记任务栏 AUMID、整理任务栏固定项
 src/core.ps1                核心：下载/解包 Edge、注入 Chrome++、改 ini、写注册表
 src/EdgePortable-GUI.ps1    WinForms 界面
 src/EdgePortable.ps1        命令行入口
@@ -68,6 +77,14 @@ build.ps1                   编译脚本
 ```
 
 ## 变更记录
+
+**1.3.0**
+
+- 改成 MyChrome 那种**单一入口**：`HKCU\Software\Clients\StartMenuInternet\PortableEdge`、`PortableEdgeURL` / `PortableEdgeHTML` 两个 ProgId、`启动 Edge.lnk`、`启动 Edge.cmd`、`msedge.exe.lnk` 全部指向 `PortableEdge.exe`，注册表里不再出现 `msedge.exe` 的路径。系统、其它程序、桌面 `.url`、快捷方式现在走的是同一条链路。
+- 参数原样转发：`PortableEdge.exe <网址/文件>` 会把网址交给 `App\msedge.exe`，`--restore-last-session` 之类开关也照转。
+- 双击 exe 的行为改成**打开浏览器**（只有还没装 Edge 时才打开界面）；图形界面入口改成 `-Gui`，`便携 Edge 控制台.lnk` 已带上该参数。
+- 修掉任务栏/跳转列表一会儿 `Microsoft Edge`、一会儿 `Microsoft Edge Internal`：启动后读取窗口真实 AUMID（实测是 Chrome++ 设的 `ChromePlusNext.<哈希>`），在 `HKCU\Software\Classes\AppUserModelId\<AUMID>` 下登记 `DisplayName`（默认 `Microsoft Edge`，写在 `portableedge.ini` 的 `[Taskbar] DisplayName`）和 `IconUri`；并把任务栏上指向安装目录内 `msedge.exe` 的固定项改指向入口 exe、写上同一个 AUMID，窗口才会和固定项合成一个按钮。
+- 部署时自动生成 `portableedge.ini`（已存在则不覆盖）。
 
 **1.1.2**
 
@@ -93,7 +110,7 @@ build.ps1                   编译脚本
 
 - **[Bush2021/chrome_plus](https://github.com/Bush2021/chrome_plus)（GPL-3.0）** —— 标签页增强的核心 DLL。界面里 `open_url_new_tab`、`open_bookmark_new_tab`、`new_tab_disable`、`new_tab_disable_name` 四个选项的名称和语义直接沿用它的 `chrome++.ini`；工具在运行时从它的 Releases 取 `Chrome++.7z`，本仓库不转发该 DLL。
 - **[shuax](https://github.com/shuax)** —— Chrome++ 的原始作者，现在由 Bush2021 接手维护。Edge 的标签栏补丁是在其源码上改 `src/uia.cc`，属于衍生作品，所以 [w-noah/chrome_plus](https://github.com/w-noah/chrome_plus) 的补丁构建产物同样是 GPL-3.0。
-- **[drsamonline/MyChrome](https://github.com/drsamonline/MyChrome)（GPL-3.0）** —— 界面布局、`App/Data/Cache` 便携目录结构、以及"从官方更新服务取包再解包"的整体思路参考了它；实现是独立的，没有复制其代码。
+- **[drsamonline/MyChrome](https://github.com/drsamonline/MyChrome)（GPL-3.0）** —— 界面布局、`App/Data/Cache` 便携目录结构、以及"从官方更新服务取包再解包"的整体思路参考了它；`1.3.0` 的单一入口（一个 exe 当浏览器入口、转发参数、读窗口 AppUserModelID 再整理任务栏固定项）也是照它的 `MyBrowser.exe` 逻辑做的，用 C# 重写，没有复制其 AutoIt 代码。
 - **Microsoft Detours（MIT）** —— `setdll.exe` 来自 Detours，用于把 DLL 写进 `msedge.exe` 导入表；工具从 Chrome++ 的 `setdll.7z` 资产里取。
 - **7-Zip（LGPL-2.1+）** —— 解 `MSEDGE.7z` 用，优先用本机已装的 7-Zip，没有才下载 `7zr.exe`。
 - **微软 Edge 更新服务** —— 取官方安装包用的是 Edge 更新程序的非公开接口，可能失效；Edge 的名称与图标归 Microsoft 所有，本项目与微软无关。
