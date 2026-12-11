@@ -67,10 +67,22 @@ assets/edge.ico             图标（从 msedge.exe 资源里提取）
 build.ps1                   编译脚本
 ```
 
+## 引用与致谢
+
+这个工具本身不实现标签增强，也不自己写解包器，主要靠下面几个上游项目和服务，说明见 [NOTICE.md](NOTICE.md)：
+
+- **[Bush2021/chrome_plus](https://github.com/Bush2021/chrome_plus)（GPL-3.0）** —— 标签页增强的核心 DLL。界面里 `open_url_new_tab`、`open_bookmark_new_tab`、`new_tab_disable`、`new_tab_disable_name` 四个选项的名称和语义直接沿用它的 `chrome++.ini`；工具在运行时从它的 Releases 取 `Chrome++.7z`，本仓库不转发该 DLL。
+- **[shuax](https://github.com/shuax)** —— Chrome++ 的原始作者，现在由 Bush2021 接手维护。Edge 的标签栏补丁是在其源码上改 `src/uia.cc`，属于衍生作品，所以 [w-noah/chrome_plus](https://github.com/w-noah/chrome_plus) 的补丁构建产物同样是 GPL-3.0。
+- **[drsamonline/MyChrome](https://github.com/drsamonline/MyChrome)（GPL-3.0）** —— 界面布局、`App/Data/Cache` 便携目录结构、以及"从官方更新服务取包再解包"的整体思路参考了它；实现是独立的，没有复制其代码。
+- **Microsoft Detours（MIT）** —— `setdll.exe` 来自 Detours，用于把 DLL 写进 `msedge.exe` 导入表；工具从 Chrome++ 的 `setdll.7z` 资产里取。
+- **7-Zip（LGPL-2.1+）** —— 解 `MSEDGE.7z` 用，优先用本机已装的 7-Zip，没有才下载 `7zr.exe`。
+- **微软 Edge 更新服务** —— 取官方安装包用的是 Edge 更新程序的非公开接口，可能失效；Edge 的名称与图标归 Microsoft 所有，本项目与微软无关。
+
 ## 说明
 
 - 只支持 Windows 10/11，PowerShell 5.1 与 7 都能跑（核心逻辑按 5.1 写，避免新语法）
 - 默认浏览器那条 `UserChoice` 无法程序化设置（Windows 的保护机制），注册完之后还需要在「默认应用」里点一次
 - 下载走 `github.com`，失败会自动试几个公共镜像；Edge 官方包走微软自己的 CDN
 - 本项目与 Microsoft 无关，Edge 是微软的商标，这里只是把官方安装包解包成便携形式
-- 许可：[MIT](LICENSE)
+- 许可：本项目代码 [MIT](LICENSE)；运行时下载的 Chrome++ / setdll / 7-Zip 分别受 GPL-3.0、MIT、LGPL-2.1+ 约束，详见 [NOTICE.md](NOTICE.md)
+- 如需再分发注入好的 Edge 目录（含 `version-x64.dll`），该组合受 GPL-3.0 约束，请一并提供 Chrome++ 对应源码
