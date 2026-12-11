@@ -3,3 +3,22 @@ dist/
 .vs/
 *.suo
 *.log
+# 部署后的运行时产物：这些只存在于用户自己的安装目录，绝不能进仓库
+App/
+Data/
+Data.*/
+Cache/
+tools/
+packages/
+PortableEdge/
+PortableEdgeTool/
+*.exe
+*.7z
+portableedge.ini
+chrome++.ini
+chrome++.ini.bak*
+deploy.log*
+update.state
+update.log
+last-root.txt
+version.txt
