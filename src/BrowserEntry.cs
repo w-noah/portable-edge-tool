@@ -252,7 +252,13 @@ static class Taskbar
                 string target = ReadTarget(lnk);
                 if (string.IsNullOrEmpty(target)) continue;
                 if (!UnderRoot(target, root)) continue;
-                if (string.Equals(target, launcher, StringComparison.OrdinalIgnoreCase)) continue;
+
+                // 目标已经指向入口、AUMID 也对，才什么都不用做。
+                // 只比路径是不够的：Explorer 重启后固定项会重建，AUMID 可能丢，
+                // 丢了就跟运行中的窗口对不上，任务栏会多出一个按钮。
+                bool sameTarget = string.Equals(target, launcher, StringComparison.OrdinalIgnoreCase);
+                bool sameAumid = string.Equals(Shortcut.ReadAumid(lnk), aumid, StringComparison.OrdinalIgnoreCase);
+                if (sameTarget && sameAumid) continue;
 
                 Shortcut.Write(lnk, launcher, "", root, launcher + ",0", aumid);
             }
@@ -366,6 +372,44 @@ static class Shortcut
 
     static readonly PropertyKey PKEY_AUMID =
         new PropertyKey { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+
+    [DllImport("ole32.dll")]
+    static extern int PropVariantClear(IntPtr pvar);
+
+    // 读固定项上现有的 AUMID；没有就返回空串
+    public static string ReadAumid(string lnkPath)
+    {
+        IntPtr mem = IntPtr.Zero;
+        object o = null;
+        try
+        {
+            o = new CShellLink();
+            ((IPersistFile)o).Load(lnkPath, 0);
+            IPropertyStore store = o as IPropertyStore;
+            if (store == null) return "";
+
+            mem = Marshal.AllocCoTaskMem(32);
+            for (int i = 0; i < 32; i++) Marshal.WriteByte(mem, i, 0);
+
+            PropertyKey key = PKEY_AUMID;
+            store.GetValue(ref key, mem);
+
+            if (Marshal.ReadInt16(mem, 0) != 31) return "";   // VT_LPWSTR
+            IntPtr str = Marshal.ReadIntPtr(mem, 8);
+            string v = str == IntPtr.Zero ? "" : Marshal.PtrToStringUni(str);
+            return v ?? "";
+        }
+        catch { return ""; }
+        finally
+        {
+            if (mem != IntPtr.Zero)
+            {
+                try { PropVariantClear(mem); } catch { }
+                Marshal.FreeCoTaskMem(mem);
+            }
+            if (o != null) try { Marshal.ReleaseComObject(o); } catch { }
+        }
+    }
 
     public static bool Write(string lnkPath, string target, string arguments,
                              string workingDir, string iconLocation, string aumid)
