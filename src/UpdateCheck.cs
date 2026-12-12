@@ -208,7 +208,7 @@ static class UpdateCheck
             "最新版本：\t" + latest + Environment.NewLine +
             "你的版本：\t" + installed + Environment.NewLine + Environment.NewLine +
             "是：立即更新" + Environment.NewLine +
-            "否：跳过这个版本（以后不再提示它）" + Environment.NewLine +
+            "否：跳过这个版本（只跳这一个）" + Environment.NewLine +
             "取消：下次再说";
 
         DialogResult r;

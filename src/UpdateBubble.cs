@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -116,7 +116,7 @@ static class UpdateBubble
             TopMost = true;
             BackColor = Card;
             DoubleBuffered = true;
-            ClientSize = new Size(S(404), S(178));
+            ClientSize = new Size(S(380), S(164));
             Text = "便携版 Edge";
 
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
@@ -125,8 +125,8 @@ static class UpdateBubble
             Paint += delegate(object s2, PaintEventArgs e) { PaintCard(e.Graphics); };
 
             PictureBox icon = new PictureBox();
-            icon.Location = new Point(S(20), S(20));
-            icon.Size = new Size(S(26), S(26));
+            icon.Location = new Point(S(18), S(18));
+            icon.Size = new Size(S(22), S(22));
             icon.SizeMode = PictureBoxSizeMode.Zoom;
             icon.BackColor = Color.Transparent;
             try { icon.Image = Icon.ExtractAssociatedIcon(Launcher.SelfExe).ToBitmap(); } catch { }
@@ -134,39 +134,39 @@ static class UpdateBubble
 
             Label title = new Label();
             title.Text = "Microsoft Edge 有新版本";
-            title.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+            title.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
             title.ForeColor = TitleColor;
             title.BackColor = Color.Transparent;
             title.AutoSize = false;
-            title.Location = new Point(S(58), S(18));
-            title.Size = new Size(S(330), S(24));
+            title.Location = new Point(S(52), S(16));
+            title.Size = new Size(S(312), S(22));
             Controls.Add(title);
 
             Label body = new Label();
             body.Text = "最新版本  " + latest + "\r\n当前版本  " + installed + "\r\n更新会保留 Data 与 chrome++.ini 设置";
-            body.Font = new Font("Microsoft YaHei UI", 9f);
+            body.Font = new Font("Microsoft YaHei UI", 8.5f);
             body.ForeColor = SubColor;
             body.BackColor = Color.Transparent;
             body.AutoSize = false;
-            body.Location = new Point(S(58), S(44));
-            body.Size = new Size(S(330), S(62));
+            body.Location = new Point(S(52), S(40));
+            body.Size = new Size(S(312), S(58));
             Controls.Add(body);
 
             RoundedButton btnYes = new RoundedButton("立即更新", Accent, Color.White, Color.Transparent, true, dark);
-            btnYes.Location = new Point(S(266), S(124));
-            btnYes.Size = new Size(S(118), S(32));
+            btnYes.Location = new Point(S(258), S(112));
+            btnYes.Size = new Size(S(104), S(30));
             btnYes.Click += delegate { Finish(DialogResult.Yes); };
             Controls.Add(btnYes);
 
-            RoundedButton btnSkip = new RoundedButton("跳过这个版本", Card, TitleColor, Line, false, dark);
-            btnSkip.Location = new Point(S(146), S(124));
-            btnSkip.Size = new Size(S(112), S(32));
+            RoundedButton btnSkip = new RoundedButton("跳过", Card, TitleColor, Line, false, dark);
+            btnSkip.Location = new Point(S(110), S(112));
+            btnSkip.Size = new Size(S(62), S(30));
             btnSkip.Click += delegate { Finish(DialogResult.No); };
             Controls.Add(btnSkip);
 
             RoundedButton btnLater = new RoundedButton("下次再说", Card, TitleColor, Line, false, dark);
-            btnLater.Location = new Point(S(20), S(124));
-            btnLater.Size = new Size(S(88), S(32));
+            btnLater.Location = new Point(S(18), S(112));
+            btnLater.Size = new Size(S(84), S(30));
             btnLater.Click += delegate { Finish(DialogResult.Cancel); };
             Controls.Add(btnLater);
 
@@ -259,7 +259,7 @@ static class UpdateBubble
             FlatAppearance.BorderSize = 0;
             BackColor = Color.Transparent;
             ForeColor = textColor;
-            Font = new Font("Microsoft YaHei UI", 9f);
+            Font = new Font("Microsoft YaHei UI", 8.5f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);

@@ -130,7 +130,7 @@ try {
   </visual>
   <actions>
     <action content="立即更新" activationType="protocol" arguments="${Protocol}:update?action=yes"/>
-    <action content="跳过这个版本" activationType="protocol" arguments="${Protocol}:update?action=no"/>
+    <action content="跳过" activationType="protocol" arguments="${Protocol}:update?action=no"/>
     <action content="下次再说" activationType="protocol" arguments="${Protocol}:update?action=later"/>
   </actions>
 </toast>
