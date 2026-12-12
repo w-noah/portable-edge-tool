@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -187,6 +187,22 @@ static class UpdateCheck
     //   取消 = 这次先不动，下次检查到再问
     static void Prompt(string work, string root, string latest, string installed)
     {
+        // 先发系统通知：外观就是最早那版气泡（Windows 自己的通知），
+        // 但里面带「立即更新 / 跳过这个版本 / 下次再说」三个按钮，
+        // 点了之后由 --toast 分支（HandleToast）接着干活，所以这里发完就返回。
+        int rc = TryToast(work, latest, installed);
+        if (rc == 0)
+        {
+            State stT = State.Load(work);
+            stT.Latest = latest;
+            stT.Installed = installed;
+            stT.Notified = latest;
+            stT.Save(work);
+            Log(work, "已发出系统通知（立即更新 / 跳过这个版本 / 下次再说）");
+            return;
+        }
+        Log(work, "系统通知发不出去（退出码 " + rc + "），改用自绘气泡");
+
         string msg =
             "便携版 Edge 有新版本可以更新，现在下载吗？" + Environment.NewLine + Environment.NewLine +
             "最新版本：\t" + latest + Environment.NewLine +
@@ -229,6 +245,88 @@ static class UpdateCheck
         }
 
         Log(work, "用户这次不更新（下次再提示）");
+    }
+
+    // 发一条系统通知，返回 toast.ps1 的退出码：0 = 已发出，2 = 通知被系统关掉，其它 = 失败
+    static int TryToast(string work, string latest, string installed)
+    {
+        try
+        {
+            Launcher.EnsureScripts();
+            string ps1 = Path.Combine(work, "toast.ps1");
+            if (!File.Exists(ps1)) return -1;
+
+            string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\"" +
+                          " -Aumid " + Launcher.ToastAumid +
+                          " -Exe \"" + Launcher.SelfExe + "\"" +
+                          " -Latest \"" + latest + "\"" +
+                          " -Installed \"" + installed + "\"";
+            ProcessStartInfo psi = new ProcessStartInfo(Launcher.PowerShellExe, args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            psi.WorkingDirectory = work;
+
+            using (Process p = Process.Start(psi))
+            {
+                if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return -3; }
+                return p.ExitCode;
+            }
+        }
+        catch { return -2; }
+    }
+
+    // 通知里的按钮被点了：系统按协议把 portableedge:update?action=... 传进来。
+    //   是   = 立即更新（开控制台并直接开始下载替换）
+    //   否   = 跳过这个版本（只跳这一个，下个版本还会问）
+    //   取消 = 下次再说，什么都不记
+    //   open = 点了通知正文，打开界面
+    public static void HandleToast(string uri)
+    {
+        try
+        {
+            string action = "later";
+            if (!string.IsNullOrEmpty(uri))
+            {
+                int q = uri.IndexOf("action=", StringComparison.OrdinalIgnoreCase);
+                if (q >= 0)
+                {
+                    action = uri.Substring(q + 7).Trim().ToLowerInvariant();
+                    int amp = action.IndexOf('&');
+                    if (amp >= 0) action = action.Substring(0, amp);
+                    int slash = action.IndexOf('/');
+                    if (slash >= 0) action = action.Substring(0, slash);
+                }
+            }
+
+            string work = Launcher.WorkDirPeek();
+            State st = work != null ? State.Load(work) : new State();
+
+            if (action == "yes")
+            {
+                st.Skipped = "";
+                st.Notified = st.Latest;
+                if (work != null) st.Save(work);
+                Log(work, "通知里点了「立即更新」 " + st.Latest);
+                StartConsole(true);
+                return;
+            }
+            if (action == "no")
+            {
+                st.Skipped = st.Latest;
+                if (work != null) st.Save(work);
+                Log(work, "通知里点了「跳过这个版本」 " + st.Latest);
+                return;
+            }
+            if (action == "open")
+            {
+                Log(work, "点了通知正文，打开界面");
+                StartConsole(false);
+                return;
+            }
+            Log(work, "通知里点了「下次再说」");
+        }
+        catch { }
     }
 
     // 打开控制台；autoUpdate = 直接开始一键部署 / 更新
@@ -331,6 +429,7 @@ static class UpdateCheck
 
     static void Log(string work, string text)
     {
+        if (string.IsNullOrEmpty(work)) return;
         try
         {
             string f = Path.Combine(work, "update.log");

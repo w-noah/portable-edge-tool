@@ -23,7 +23,7 @@ static class Launcher
 {
     const string AppName = "PortableEdgeTool";   // 旧版本放脚本的目录名，现在只用于迁移
     const string WorkFolderName = "PortableEdge"; // 脚本目录：跟 exe 同级
-    const string Version = "1.7.1";
+    const string Version = "1.8.0";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {
@@ -38,9 +38,15 @@ static class Launcher
         get { return Application.ExecutablePath; }
     }
 
+    // 通知（toast）用的身份：需要开始菜单里有个带这个 AUMID 的快捷方式
+    public const string ToastAumid = "WNoah.PortableEdge";
+
+    // 通知里点按钮会走协议激活：portableedge:update?action=yes|no|later|open
+    const string ToastProtocol = "portableedge";
+
     // 用绝对路径找 powershell：PATH 被裁过（比如从精简过的环境里启动）时
     // 直接写 "powershell.exe" 会找不到文件，界面和更新就都起不来。
-    static string PowerShellExe
+    public static string PowerShellExe
     {
         get
         {
@@ -74,6 +80,13 @@ static class Launcher
 
         string first = args.Length > 0 ? (args[0] ?? "").ToLowerInvariant() : "";
 
+        // 通知里的按钮被点了：系统按协议把 portableedge:update?action=... 丢回来
+        if (first == "--toast")
+        {
+            UpdateCheck.HandleToast(args.Length > 1 ? args[1] : "");
+            return;
+        }
+
         // 新版本检测的隐藏子进程：查完就自己退出，不碰浏览器、不碰界面
         if (first == "-checkupdate")
         {
@@ -93,6 +106,9 @@ static class Launcher
             }
             else
             {
+                // 通知的按钮要靠协议激活才能回到本程序，注册一次就够了（值不对才写）
+                EnsureProtocol();
+
                 // 换了新版本 exe 时，顺手把内嵌脚本刷到同一个版本，
                 // 免得用户只点浏览器入口、从不开界面，脚本一直是旧的。
                 if (ScriptsStale()) TryRefreshScripts();
@@ -316,9 +332,48 @@ static class Launcher
         catch { }
     }
 
+    // 通知按钮的回调协议：HKCU 下登记，不需要管理员
+    static void EnsureProtocol()
+    {
+        try
+        {
+            string cmd = "\"" + SelfExe + "\" --toast \"%1\"";
+            string baseKey = @"Software\Classes\" + ToastProtocol;
+            bool ok = false;
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                baseKey + @"\shell\open\command"))
+            {
+                if (k != null && (k.GetValue(null) as string) == cmd) ok = true;
+            }
+            if (ok) return;
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(baseKey))
+            {
+                k.SetValue(null, "URL:Portable Edge Update");
+                k.SetValue("URL Protocol", "");
+            }
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+                baseKey + @"\shell\open\command"))
+            {
+                k.SetValue(null, cmd);
+            }
+        }
+        catch { }
+    }
+
+    // 把内嵌脚本刷到磁盘（通知脚本单独用得到，所以公开）
+    public static void EnsureScripts()
+    {
+        try
+        {
+            string work = WorkDir();
+            if (work != null) ExtractResources(work);
+        }
+        catch { }
+    }
+
     static void ExtractResources(string work)
     {
-        string[] names = { "core.ps1", "EdgePortable.ps1", "EdgePortable-GUI.ps1" };
+        string[] names = { "core.ps1", "EdgePortable.ps1", "EdgePortable-GUI.ps1", "toast.ps1" };
         Assembly asm = Assembly.GetExecutingAssembly();
 
         foreach (string name in names)

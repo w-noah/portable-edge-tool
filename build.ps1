@@ -15,7 +15,7 @@ if (-not (Test-Path -LiteralPath $csc)) { throw '找不到 csc.exe（需要 .NET
 $icon = Join-Path $root 'assets\edge.ico'
 if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $root 'src\edge.ico' }
 
-$scripts = @('core.ps1', 'EdgePortable.ps1', 'EdgePortable-GUI.ps1')
+$scripts = @('core.ps1', 'EdgePortable.ps1', 'EdgePortable-GUI.ps1', 'toast.ps1')
 $args = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/codepage:65001')
 if (Test-Path -LiteralPath $icon) { $args += "/win32icon:$icon" }
 foreach ($s in $scripts) {

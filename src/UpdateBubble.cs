@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -20,9 +21,35 @@ static class UpdateBubble
 {
     public static DialogResult Show(string latest, string installed)
     {
-        BubbleForm f = new BubbleForm(latest, installed);
+        InitDpi();
+        BubbleForm f = new BubbleForm(latest, installed, ScaleFactor());
         Application.Run(f);
         return f.Result;
+    }
+
+    // 宿主 powershell.exe 是 DPI 不感知的，129% 缩放时窗口会被系统整体拉伸，
+    // 贴右下角的坐标也跟着放大，卡片会顶出屏幕外。这里先把自己声明成
+    // 每显示器 DPI 感知，再按真实 DPI 缩放尺寸，位置才准。
+    static void InitDpi()
+    {
+        try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { } // PER_MONITOR_AWARE_V2
+        try { if (SetProcessDpiAwareness(2) == 0) return; } catch { }                  // PER_MONITOR_AWARE
+        try { SetProcessDPIAware(); } catch { }
+    }
+
+    // 用屏幕 DC 的 LOGPIXELSX 拿真实 DPI：DPI 不感知的进程这里恒为 96，
+    // 正好和"被系统整体拉伸"的坐标系一致，不会二次放大。
+    static float ScaleFactor()
+    {
+        try
+        {
+            IntPtr dc = GetDC(IntPtr.Zero);
+            int dpi = GetDeviceCaps(dc, 88); // LOGPIXELSX
+            ReleaseDC(IntPtr.Zero, dc);
+            if (dpi >= 96 && dpi <= 480) return dpi / 96f;
+        }
+        catch { }
+        return 1f;
     }
 
     // 系统是不是深色模式
@@ -44,17 +71,28 @@ static class UpdateBubble
         return false;
     }
 
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+    [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int v);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr dc, int index);
+
     class BubbleForm : Form
     {
         public DialogResult Result = DialogResult.Cancel;
 
         readonly Timer timer = new Timer();
         readonly bool dark = IsDark();
+        readonly float s;
 
         readonly Color Card, Line, TitleColor, SubColor, Accent;
 
-        public BubbleForm(string latest, string installed)
+        int S(int v) { return (int)Math.Round(v * s); }
+
+        public BubbleForm(string latest, string installed, float scale)
         {
+            s = scale;
             if (dark)
             {
                 Card = Color.FromArgb(44, 44, 44);
@@ -78,17 +116,17 @@ static class UpdateBubble
             TopMost = true;
             BackColor = Card;
             DoubleBuffered = true;
-            ClientSize = new Size(404, 178);
+            ClientSize = new Size(S(404), S(178));
             Text = "便携版 Edge";
 
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(wa.Right - Width - 20, wa.Bottom - Height - 14);
+            Location = new Point(wa.Right - Width - S(20), wa.Bottom - Height - S(14));
 
-            Paint += delegate(object s, PaintEventArgs e) { PaintCard(e.Graphics); };
+            Paint += delegate(object s2, PaintEventArgs e) { PaintCard(e.Graphics); };
 
             PictureBox icon = new PictureBox();
-            icon.Location = new Point(20, 20);
-            icon.Size = new Size(26, 26);
+            icon.Location = new Point(S(20), S(20));
+            icon.Size = new Size(S(26), S(26));
             icon.SizeMode = PictureBoxSizeMode.Zoom;
             icon.BackColor = Color.Transparent;
             try { icon.Image = Icon.ExtractAssociatedIcon(Launcher.SelfExe).ToBitmap(); } catch { }
@@ -100,8 +138,8 @@ static class UpdateBubble
             title.ForeColor = TitleColor;
             title.BackColor = Color.Transparent;
             title.AutoSize = false;
-            title.Location = new Point(58, 18);
-            title.Size = new Size(330, 24);
+            title.Location = new Point(S(58), S(18));
+            title.Size = new Size(S(330), S(24));
             Controls.Add(title);
 
             Label body = new Label();
@@ -110,25 +148,25 @@ static class UpdateBubble
             body.ForeColor = SubColor;
             body.BackColor = Color.Transparent;
             body.AutoSize = false;
-            body.Location = new Point(58, 44);
-            body.Size = new Size(330, 62);
+            body.Location = new Point(S(58), S(44));
+            body.Size = new Size(S(330), S(62));
             Controls.Add(body);
 
             RoundedButton btnYes = new RoundedButton("立即更新", Accent, Color.White, Color.Transparent, true, dark);
-            btnYes.Location = new Point(266, 124);
-            btnYes.Size = new Size(118, 32);
+            btnYes.Location = new Point(S(266), S(124));
+            btnYes.Size = new Size(S(118), S(32));
             btnYes.Click += delegate { Finish(DialogResult.Yes); };
             Controls.Add(btnYes);
 
             RoundedButton btnSkip = new RoundedButton("跳过这个版本", Card, TitleColor, Line, false, dark);
-            btnSkip.Location = new Point(146, 124);
-            btnSkip.Size = new Size(112, 32);
+            btnSkip.Location = new Point(S(146), S(124));
+            btnSkip.Size = new Size(S(112), S(32));
             btnSkip.Click += delegate { Finish(DialogResult.No); };
             Controls.Add(btnSkip);
 
             RoundedButton btnLater = new RoundedButton("下次再说", Card, TitleColor, Line, false, dark);
-            btnLater.Location = new Point(20, 124);
-            btnLater.Size = new Size(88, 32);
+            btnLater.Location = new Point(S(20), S(124));
+            btnLater.Size = new Size(S(88), S(32));
             btnLater.Click += delegate { Finish(DialogResult.Cancel); };
             Controls.Add(btnLater);
 
@@ -141,7 +179,7 @@ static class UpdateBubble
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath path = Round(r, 12))
+            using (GraphicsPath path = Round(r, S(12)))
             using (SolidBrush b = new SolidBrush(Card))
             using (Pen p = new Pen(Line))
             {
@@ -172,8 +210,16 @@ static class UpdateBubble
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try { Region = new Region(Round(new Rectangle(0, 0, Width, Height), 12)); } catch { }
+            try { Region = new Region(Round(new Rectangle(0, 0, Width, Height), S(12))); } catch { }
         }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try { BringWindowToTop(Handle); } catch { }
+        }
+
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
 
         // 不抢焦点：不激活窗口，也不进 Alt+Tab
         protected override CreateParams CreateParams
@@ -243,7 +289,8 @@ static class UpdateBubble
             }
 
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath path = BubbleForm.Round(r, 8))
+            int radius = Math.Max(6, Height / 4);
+            using (GraphicsPath path = BubbleForm.Round(r, radius))
             using (SolidBrush b = new SolidBrush(face))
             {
                 g.FillPath(b, path);
