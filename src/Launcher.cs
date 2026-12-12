@@ -23,7 +23,7 @@ static class Launcher
 {
     const string AppName = "PortableEdgeTool";   // 旧版本放脚本的目录名，现在只用于迁移
     const string WorkFolderName = "PortableEdge"; // 脚本目录：跟 exe 同级
-    const string Version = "1.6.0";
+    const string Version = "1.6.1";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {
@@ -36,6 +36,23 @@ static class Launcher
     public static string SelfExe
     {
         get { return Application.ExecutablePath; }
+    }
+
+    // 用绝对路径找 powershell：PATH 被裁过（比如从精简过的环境里启动）时
+    // 直接写 "powershell.exe" 会找不到文件，界面和更新就都起不来。
+    static string PowerShellExe
+    {
+        get
+        {
+            try
+            {
+                string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                    "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+                if (File.Exists(p)) return p;
+            }
+            catch { }
+            return "powershell.exe";
+        }
     }
 
     // 安装目录里的浏览器可执行文件；App/APP 大小写都可能（Windows 不区分，Linux 备份不区分不了）
@@ -125,7 +142,7 @@ static class Launcher
             sb.Append(args[i].IndexOf(' ') >= 0 ? "\"" + args[i] + "\"" : args[i]);
         }
 
-        ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", sb.ToString());
+        ProcessStartInfo psi = new ProcessStartInfo(PowerShellExe, sb.ToString());
         psi.UseShellExecute = false;
         // 图形界面隐藏窗口；走命令行参数时保留控制台好看输出
         psi.CreateNoWindow = gui;
