@@ -43,8 +43,8 @@ public class PeCard : GroupBox
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
-        Rectangle r = new Rectangle(1, 1, Width - 3, Height - 3);
-        using (GraphicsPath path = Round(r, Radius))
+        RectangleF r = new RectangleF(1.5f, 1.5f, Width - 3f, Height - 3f);
+        using (GraphicsPath path = RoundF(r, Radius))
         using (SolidBrush b = new SolidBrush(Fill))
         using (Pen pen = new Pen(LineColor))
         {
@@ -57,6 +57,20 @@ public class PeCard : GroupBox
             TextRenderer.DrawText(g, Text, f, new Point(14, 7), TitleColor,
                 TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         }
+    }
+
+    public static GraphicsPath RoundF(RectangleF r, float radius)
+    {
+        GraphicsPath path = new GraphicsPath();
+        float d = radius * 2f;
+        if (d > r.Width) d = r.Width;
+        if (d > r.Height) d = r.Height;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     public static GraphicsPath Round(Rectangle r, int radius)
@@ -111,8 +125,9 @@ public class PePill : Button
         else if (down) face = Blend(FillColor, Filled ? Color.Black : Color.Black, Filled ? 0.18f : 0.07f);
         else if (hover) face = Blend(FillColor, Filled ? Color.White : Color.Black, 0.10f);
 
-        Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (GraphicsPath path = PeCard.Round(r, Radius))
+        Rectangle r = new Rectangle(0, 0, Width, Height);
+        RectangleF rf = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        using (GraphicsPath path = PeCard.RoundF(rf, Radius))
         using (SolidBrush b = new SolidBrush(face))
         {
             g.FillPath(b, path);
@@ -133,6 +148,97 @@ public class PePill : Button
             (int)(a.R + (b.R - a.R) * k),
             (int)(a.G + (b.G - a.G) * k),
             (int)(a.B + (b.B - a.B) * k));
+    }
+}
+'@
+
+Add-Type -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+public class PeBar : Control
+{
+    public Color TrackColor = Color.FromArgb(229, 229, 229);
+    public Color FillColor = Color.FromArgb(0, 103, 192);
+    public int Radius = 3;
+    int val;
+    bool ind;
+    int off;
+    Timer tick;
+
+    public PeBar()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent;
+        tick = new Timer();
+        tick.Interval = 25;
+        tick.Tick += delegate { off += 7; if (off > Width + 80) off = -80; Invalidate(); };
+    }
+
+    public int Value
+    {
+        get { return val; }
+        set { val = value; Invalidate(); }
+    }
+
+    public bool Indeterminate
+    {
+        get { return ind; }
+        set { ind = value; tick.Enabled = value; if (value) off = -80; Invalidate(); }
+    }
+
+    static GraphicsPath Round(RectangleF r, float radius)
+    {
+        GraphicsPath path = new GraphicsPath();
+        float d = radius * 2f;
+        if (d > r.Width) d = r.Width;
+        if (d > r.Height) d = r.Height;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
+
+        float h = 6f;
+        float y = (Height - h) / 2f;
+        RectangleF track = new RectangleF(0.5f, y, Width - 1f, h);
+        using (GraphicsPath tp = Round(track, Radius))
+        using (SolidBrush tb = new SolidBrush(TrackColor))
+            g.FillPath(tb, tp);
+
+        if (ind)
+        {
+            float seg = Math.Max(60f, Width * 0.22f);
+            float x = off;
+            if (x + seg > Width) seg = Width - x;
+            if (seg > 4f && x < Width)
+            {
+                RectangleF segR = new RectangleF(x, y, seg, h);
+                using (GraphicsPath sp = Round(segR, Radius))
+                using (SolidBrush sb = new SolidBrush(FillColor))
+                    g.FillPath(sb, sp);
+            }
+        }
+        else if (val > 0)
+        {
+            float w = Width * Math.Min(100, Math.Max(0, val)) / 100f;
+            if (w < 8f) w = 8f;
+            RectangleF fillR = new RectangleF(0.5f, y, w - 1f, h);
+            using (GraphicsPath fp = Round(fillR, Radius))
+            using (SolidBrush fb = new SolidBrush(FillColor))
+                g.FillPath(fb, fp);
+        }
     }
 }
 '@
@@ -356,9 +462,11 @@ $lnkUnreg.LinkColor = $script:C.Accent
 $form.Controls.Add($lnkUnreg)
 
 # ---- 进度
-$bar = New-Object System.Windows.Forms.ProgressBar
+$bar = New-Object PeBar
+    $bar.TrackColor = $script:C.Line
+    $bar.FillColor = $script:C.Accent
 $bar.Location = New-Object System.Drawing.Point(12, 396)
-$bar.Size = New-Object System.Drawing.Size(764, 16)
+$bar.Size = New-Object System.Drawing.Size(764, 12)
 $bar.Anchor = 'Top,Left,Right'
 $form.Controls.Add($bar)
 
@@ -625,8 +733,7 @@ function Start-Work {
     $script:Worker = @{ PS = $ps; Handle = $ps.BeginInvoke(); Runspace = $rs }
     Set-Busy $true
     $lblStatus.Text = '正在工作…'
-    $bar.Style = 'Marquee'
-    $bar.MarqueeAnimationSpeed = 30
+    $bar.Indeterminate = $true
 }
 
 $timer = New-Object System.Windows.Forms.Timer
@@ -642,13 +749,13 @@ $timer.Add_Tick({
     }
 
     if ($ui.Pct -ge 0) {
-        $bar.Style = 'Continuous'
+        $bar.Indeterminate = $false
         $bar.Value = [Math]::Min(100, [Math]::Max(0, [int]$ui.Pct))
     }
     if ($ui.Status) { $lblStatus.Text = $ui.Status }
 
     if ($ui.Done) {
-        $bar.Style = 'Continuous'
+        $bar.Indeterminate = $false
         $bar.Value = 0
         $lblStatus.Text = if ($ui.Error) { '出错了，看下面日志' } else { '完成' }
         if ($ui.Error) { Add-Log 'err' $ui.Error }
