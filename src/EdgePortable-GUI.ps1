@@ -15,6 +15,56 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PeDpi
+{
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+    [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int v);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("shcore.dll")] static extern int GetProcessDpiAwareness(IntPtr proc, out int val);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(int x, int y, int flags);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+
+    public static bool Aware()
+    {
+        try { int a; GetProcessDpiAwareness(GetCurrentProcess(), out a); return a > 0; } catch { return false; }
+    }
+
+    public static int MonitorDpi()
+    {
+        try
+        {
+            IntPtr mon = MonitorFromPoint(0, 0, 1);
+            uint dx, dy;
+            if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) return (int)dx;
+        }
+        catch { }
+        return 96;
+    }
+
+    public static int Scale()
+    {
+        try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return 1; } catch { }
+        try { if (SetProcessDpiAwareness(2) == 0) return 2; } catch { }
+        try { if (SetProcessDPIAware()) return 3; } catch { }
+        return 0;
+    }
+}
+'@
+[void][PeDpi]::Scale()
+[System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+
+# ---- 先探出这次运行的真实 DPI（进程已声明 DPI 感知，DeviceDpi 才准）
+$script:S = 1.0
+if ([PeDpi]::Aware()) {
+    $d = [PeDpi]::MonitorDpi()
+    # 交给 WinForms 自己按 DPI 缩放
+}
+$script:Fs = 9
+
 # ---- Windows 11 风格的圆角卡片和圆角按钮（照升级气泡那套画的）
 
 Add-Type -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -TypeDefinition @'
@@ -94,7 +144,7 @@ public class PePill : Button
     public Color FillColor = Color.White;
     public Color LineColor = Color.FromArgb(200, 205, 212);
     public Color TextColor = Color.FromArgb(40, 44, 50);
-    public int Radius = 6;
+    public int Radius = 4;
     bool hover, down;
 
     public PePill()
@@ -122,8 +172,8 @@ public class PePill : Button
 
         Color face = FillColor;
         if (!Enabled) face = Blend(FillColor, back, 0.55f);
-        else if (down) face = Blend(FillColor, Filled ? Color.Black : Color.Black, Filled ? 0.18f : 0.07f);
-        else if (hover) face = Blend(FillColor, Filled ? Color.White : Color.Black, 0.10f);
+        else if (down) face = Blend(FillColor, Filled ? Color.Black : Color.Black, Filled ? 0.18f : 0.10f);
+        else if (hover) face = Blend(FillColor, Filled ? Color.White : Color.Black, 0.06f);
 
         Rectangle r = new Rectangle(0, 0, Width, Height);
         RectangleF rf = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
@@ -254,18 +304,18 @@ function C([int]$r, [int]$g, [int]$b) { return [System.Drawing.Color]::FromArgb(
 
 if ($script:Light) {
     $script:C = @{
-        Bg = C 243 243 243; Card = C 255 255 255; Line = C 229 229 229; Btn = C 186 186 186
+        Bg = C 243 243 243; Card = C 255 255 255; Line = C 232 232 232; Btn = C 205 205 205; BtnFill = C 251 251 251
         Text = C 26 26 26; Sub = C 92 96 102; Accent = C 0 103 192
         Ok = C 15 118 55; Warn = C 157 93 0; Err = C 196 43 28; Step = C 0 95 184; Info = C 70 74 80
     }
 } else {
     $script:C = @{
-        Bg = C 32 32 32; Card = C 43 43 43; Line = C 61 61 61; Btn = C 96 96 96
+        Bg = C 32 32 32; Card = C 43 43 43; Line = C 61 61 61; Btn = C 92 92 92; BtnFill = C 58 58 58
         Text = C 245 245 245; Sub = C 198 198 198; Accent = C 76 148 231
         Ok = C 106 200 130; Warn = C 226 176 92; Err = C 240 130 120; Step = C 124 178 245; Info = C 200 200 200
     }
 }
-$script:C.TitleFont = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+$script:C.TitleFont = New-Object System.Drawing.Font('Microsoft YaHei UI', $script:Fs, [System.Drawing.FontStyle]::Bold)
 
 $script:CorePath = Join-Path $PSScriptRoot 'core.ps1'
 if (-not (Test-Path -LiteralPath $script:CorePath)) {
@@ -276,16 +326,16 @@ if (-not (Test-Path -LiteralPath $script:CorePath)) {
 # ---------------------------------------------------------------- 界面
 
 $form = New-Object System.Windows.Forms.Form
+$form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
 $form.Text = '便携版 Edge 控制台'
 $form.StartPosition = 'CenterScreen'
 $form.ClientSize = New-Object System.Drawing.Size(790, 706)
 $form.MinimumSize = New-Object System.Drawing.Size(806, 745)
-$form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
-$form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
+$form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', $script:Fs)
 $form.BackColor = $script:C.Bg
 $form.ForeColor = $script:C.Text
 
-$fontBold = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+$fontBold = New-Object System.Drawing.Font('Microsoft YaHei UI', $script:Fs, [System.Drawing.FontStyle]::Bold)
 
 function New-Group([string]$text, [int]$x, [int]$y, [int]$w, [int]$h) {
     $c = New-Object PeCard
@@ -315,14 +365,14 @@ function New-Button([string]$text, [int]$x, [int]$y, [int]$w, [int]$h, [bool]$pr
     $b.Text = $text
     $b.Location = New-Object System.Drawing.Point($x, $y)
     $b.Size = New-Object System.Drawing.Size($w, $h)
-    $b.Font = if ($primary) { $fontBold } else { New-Object System.Drawing.Font('Microsoft YaHei UI', 9) }
+    $b.Font = if ($primary) { $fontBold } else { New-Object System.Drawing.Font('Microsoft YaHei UI', $script:Fs) }
     if ($primary) {
         $b.Filled = $true
         $b.FillColor = $script:C.Accent
         $b.TextColor = [System.Drawing.Color]::White
     } else {
         $b.Filled = $false
-        $b.FillColor = $script:C.Card
+        $b.FillColor = $script:C.BtnFill
         $b.LineColor = $script:C.Btn
         $b.TextColor = $script:C.Text
     }
@@ -370,7 +420,7 @@ if ($script:InitialRoot -eq $toolParent) {
 $txtRoot.Text = $script:InitialRoot
 $grpPath.Controls.Add($txtRoot)
 
-$btnBrowse = New-Button '浏览…' 664 22 86 27
+$btnBrowse = New-Button '浏览…' 664 22 86 28
 $grpPath.Controls.Add($btnBrowse)
 
 # ---- Edge
@@ -401,7 +451,7 @@ $lblInstalled = New-Label '已安装：（未安装）' 200 79 264
 $lblInstalled.Font = $fontBold
 $grpEdge.Controls.Add($lblInstalled)
 
-$btnEdge = New-Button '下载 / 更新 Edge' 470 72 280 30
+$btnEdge = New-Button '下载 / 更新 Edge' 588 69 164 32
 $btnEdge.Anchor = 'Top,Right'
 $grpEdge.Controls.Add($btnEdge)
 
@@ -437,21 +487,21 @@ $txtNames.Text = '"about:blank","新标签页"'
 $txtNames.Anchor = 'Top,Left,Right'
 $grpTabs.Controls.Add($txtNames)
 
-$btnChrome = New-Button '仅更新 Chrome++' 470 44 280 30
+$btnChrome = New-Button '仅更新 Chrome++' 588 41 164 32
 $btnChrome.Anchor = 'Top,Right'
 $grpTabs.Controls.Add($btnChrome)
 
 # ---- 操作按钮
-$btnAll = New-Button '一键部署 / 更新' 12 344 200 42 $true
+$btnAll = New-Button '一键部署 / 更新' 12 348 186 34 $true
 $form.Controls.Add($btnAll)
 
-$btnDefault = New-Button '设为默认浏览器' 222 344 176 42
+$btnDefault = New-Button '设为默认浏览器' 208 348 152 34
 $form.Controls.Add($btnDefault)
 
-$btnLaunch = New-Button '启动 Edge' 408 344 120 42
+$btnLaunch = New-Button '启动 Edge' 370 348 110 34
 $form.Controls.Add($btnLaunch)
 
-$btnFolder = New-Button '打开安装目录' 538 344 120 42
+$btnFolder = New-Button '打开安装目录' 490 348 118 34
 $form.Controls.Add($btnFolder)
 
 $lnkUnreg = New-Object System.Windows.Forms.LinkLabel
@@ -488,7 +538,7 @@ $rtb.ReadOnly = $true
 $rtb.BorderStyle = 'None'
 $rtb.BackColor = $script:C.Card
 $rtb.ForeColor = $script:C.Text
-$rtb.Font = New-Object System.Drawing.Font('Consolas', 9)
+$rtb.Font = New-Object System.Drawing.Font('Consolas', $script:Fs)
 $rtb.DetectUrls = $false
 $cardLog.Controls.Add($rtb)
 
@@ -837,5 +887,42 @@ if ($AutoUpdate) {
 }
 Add-Log 'info' '「一键部署 / 更新」= 下载最新版 Edge + 解包 + 注入 Chrome++ + 应用上面的标签页设置'
 Add-Log 'info' 'Edge 升级后重跑一次会自动重新注入；「设为默认浏览器」写在当前用户注册表，不需要管理员'
+
+# ---- 布局缩放：先记下设计尺寸，放大窗体后再按“设计尺寸 × 比例”逐个还原，规避锚点和 GroupBox 自动缩放打架
+$script:S = 1.0
+try {
+    if ([PeDpi]::Aware()) {
+        $ratio = [PeDpi]::MonitorDpi() / 96.0 * 0.8
+        if ($ratio -gt 1.6) { $ratio = 1.6 }
+        if ($ratio -lt 1.0) { $ratio = 1.0 }
+        $script:S = $ratio
+    }
+} catch { }
+
+if ($script:S -ne 1.0) {
+    $script:Snap = @{}
+    $script:AnchorList = New-Object System.Collections.ArrayList
+    function Snap-Tree($parent) {
+        foreach ($c in $parent.Controls) {
+            $script:Snap[$c] = @($c.Location.X, $c.Location.Y, $c.Size.Width, $c.Size.Height)
+            [void]$script:AnchorList.Add(@($c, $c.Anchor))
+            $c.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left
+            if ($c.Controls.Count -gt 0) { Snap-Tree $c }
+        }
+    }
+    function Apply-Tree($parent) {
+        foreach ($c in $parent.Controls) {
+            $d = $script:Snap[$c]
+            $c.Location = New-Object System.Drawing.Point([int][Math]::Round($d[0] * $script:S), [int][Math]::Round($d[1] * $script:S))
+            $c.Size = New-Object System.Drawing.Size([int][Math]::Round($d[2] * $script:S), [int][Math]::Round($d[3] * $script:S))
+            if ($c.Controls.Count -gt 0) { Apply-Tree $c }
+        }
+    }
+    Snap-Tree $form
+    $form.ClientSize = New-Object System.Drawing.Size([int][Math]::Round($form.ClientSize.Width * $script:S), [int][Math]::Round($form.ClientSize.Height * $script:S))
+    $form.MinimumSize = New-Object System.Drawing.Size([int][Math]::Round($form.MinimumSize.Width * $script:S), [int][Math]::Round($form.MinimumSize.Height * $script:S))
+    Apply-Tree $form
+    foreach ($a in $script:AnchorList) { $a[0].Anchor = $a[1] }
+}
 
 [void]$form.ShowDialog()
