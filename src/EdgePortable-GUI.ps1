@@ -148,13 +148,13 @@ function C([int]$r, [int]$g, [int]$b) { return [System.Drawing.Color]::FromArgb(
 
 if ($script:Light) {
     $script:C = @{
-        Bg = C 243 243 243; Card = C 255 255 255; Line = C 229 229 229; Btn = C 209 209 209
+        Bg = C 243 243 243; Card = C 255 255 255; Line = C 229 229 229; Btn = C 186 186 186
         Text = C 26 26 26; Sub = C 92 96 102; Accent = C 0 103 192
         Ok = C 15 118 55; Warn = C 157 93 0; Err = C 196 43 28; Step = C 0 95 184; Info = C 70 74 80
     }
 } else {
     $script:C = @{
-        Bg = C 32 32 32; Card = C 43 43 43; Line = C 61 61 61; Btn = C 84 84 84
+        Bg = C 32 32 32; Card = C 43 43 43; Line = C 61 61 61; Btn = C 96 96 96
         Text = C 245 245 245; Sub = C 198 198 198; Accent = C 76 148 231
         Ok = C 106 200 130; Warn = C 226 176 92; Err = C 240 130 120; Step = C 124 178 245; Info = C 200 200 200
     }
