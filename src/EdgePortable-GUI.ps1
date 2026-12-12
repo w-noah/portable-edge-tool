@@ -15,6 +15,152 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# ---- Windows 11 风格的圆角卡片和圆角按钮（照升级气泡那套画的）
+
+Add-Type -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+public class PeCard : GroupBox
+{
+    public Color Fill = Color.White;
+    public Color LineColor = Color.FromArgb(229, 229, 229);
+    public Color TitleColor = Color.FromArgb(90, 95, 100);
+    public Font TitleFont = null;
+    public int Radius = 10;
+
+    public PeCard()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
+        Rectangle r = new Rectangle(1, 1, Width - 3, Height - 3);
+        using (GraphicsPath path = Round(r, Radius))
+        using (SolidBrush b = new SolidBrush(Fill))
+        using (Pen pen = new Pen(LineColor))
+        {
+            g.FillPath(b, path);
+            g.DrawPath(pen, path);
+        }
+        if (!string.IsNullOrEmpty(Text))
+        {
+            Font f = TitleFont != null ? TitleFont : Font;
+            TextRenderer.DrawText(g, Text, f, new Point(14, 7), TitleColor,
+                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        }
+    }
+
+    public static GraphicsPath Round(Rectangle r, int radius)
+    {
+        GraphicsPath path = new GraphicsPath();
+        int d = radius * 2;
+        if (d > r.Width) d = r.Width;
+        if (d > r.Height) d = r.Height;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+}
+
+public class PePill : Button
+{
+    public bool Filled = false;
+    public Color FillColor = Color.White;
+    public Color LineColor = Color.FromArgb(200, 205, 212);
+    public Color TextColor = Color.FromArgb(40, 44, 50);
+    public int Radius = 6;
+    bool hover, down;
+
+    public PePill()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        BackColor = Color.Transparent;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color back = Parent != null ? Parent.BackColor : SystemColors.Control;
+        g.Clear(back);
+
+        Color face = FillColor;
+        if (!Enabled) face = Blend(FillColor, back, 0.55f);
+        else if (down) face = Blend(FillColor, Filled ? Color.Black : Color.Black, Filled ? 0.18f : 0.07f);
+        else if (hover) face = Blend(FillColor, Filled ? Color.White : Color.Black, 0.10f);
+
+        Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (GraphicsPath path = PeCard.Round(r, Radius))
+        using (SolidBrush b = new SolidBrush(face))
+        {
+            g.FillPath(b, path);
+            if (!Filled)
+            {
+                using (Pen pen = new Pen(Enabled ? LineColor : Blend(LineColor, back, 0.6f))) g.DrawPath(pen, path);
+            }
+        }
+
+        Color tc = Enabled ? TextColor : Blend(TextColor, face, 0.55f);
+        TextRenderer.DrawText(g, Text, Font, r, tc,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+
+    static Color Blend(Color a, Color b, float k)
+    {
+        return Color.FromArgb(
+            (int)(a.R + (b.R - a.R) * k),
+            (int)(a.G + (b.G - a.G) * k),
+            (int)(a.B + (b.B - a.B) * k));
+    }
+}
+'@
+
+# ---- 配色：跟随系统浅色 / 深色
+$script:Light = $true
+try {
+    $v = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme
+    if ($v -eq 0) { $script:Light = $false }
+} catch { }
+
+function C([int]$r, [int]$g, [int]$b) { return [System.Drawing.Color]::FromArgb($r, $g, $b) }
+
+if ($script:Light) {
+    $script:C = @{
+        Bg = C 243 243 243; Card = C 255 255 255; Line = C 229 229 229
+        Text = C 26 26 26; Sub = C 92 96 102; Accent = C 0 103 192
+        Ok = C 15 118 55; Warn = C 157 93 0; Err = C 196 43 28; Step = C 0 95 184; Info = C 70 74 80
+    }
+} else {
+    $script:C = @{
+        Bg = C 32 32 32; Card = C 43 43 43; Line = C 61 61 61
+        Text = C 245 245 245; Sub = C 198 198 198; Accent = C 76 148 231
+        Ok = C 106 200 130; Warn = C 226 176 92; Err = C 240 130 120; Step = C 124 178 245; Info = C 200 200 200
+    }
+}
+$script:C.TitleFont = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+
 $script:CorePath = Join-Path $PSScriptRoot 'core.ps1'
 if (-not (Test-Path -LiteralPath $script:CorePath)) {
     [System.Windows.Forms.MessageBox]::Show('找不到 core.ps1，请把整个文件夹一起复制。', '便携版 Edge') | Out-Null
@@ -30,17 +176,22 @@ $form.ClientSize = New-Object System.Drawing.Size(790, 706)
 $form.MinimumSize = New-Object System.Drawing.Size(806, 745)
 $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
-$form.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
+$form.BackColor = $script:C.Bg
+$form.ForeColor = $script:C.Text
 
 $fontBold = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
 
 function New-Group([string]$text, [int]$x, [int]$y, [int]$w, [int]$h) {
-    $g = New-Object System.Windows.Forms.GroupBox
-    $g.Text = $text
-    $g.Location = New-Object System.Drawing.Point($x, $y)
-    $g.Size = New-Object System.Drawing.Size($w, $h)
-    $g.ForeColor = [System.Drawing.Color]::FromArgb(60, 64, 70)
-    return $g
+    $c = New-Object PeCard
+    $c.Text = $text
+    $c.Location = New-Object System.Drawing.Point($x, $y)
+    $c.Size = New-Object System.Drawing.Size($w, $h)
+    $c.Fill = $script:C.Card
+    $c.LineColor = $script:C.Line
+    $c.TitleColor = $script:C.Sub
+    $c.TitleFont = $script:C.TitleFont
+    $c.ForeColor = $script:C.Text
+    return $c
 }
 
 function New-Label([string]$text, [int]$x, [int]$y, [int]$w = 100, [int]$h = 20) {
@@ -48,28 +199,27 @@ function New-Label([string]$text, [int]$x, [int]$y, [int]$w = 100, [int]$h = 20)
     $l.Text = $text
     $l.Location = New-Object System.Drawing.Point($x, $y)
     $l.Size = New-Object System.Drawing.Size($w, $h)
-    $l.ForeColor = [System.Drawing.Color]::FromArgb(50, 54, 60)
+    $l.ForeColor = $script:C.Text
+    $l.BackColor = [System.Drawing.Color]::Transparent
     return $l
 }
 
 function New-Button([string]$text, [int]$x, [int]$y, [int]$w, [int]$h, [bool]$primary = $false) {
-    $b = New-Object System.Windows.Forms.Button
+    $b = New-Object PePill
     $b.Text = $text
     $b.Location = New-Object System.Drawing.Point($x, $y)
     $b.Size = New-Object System.Drawing.Size($w, $h)
-    $b.FlatStyle = 'Flat'
-    $b.FlatAppearance.BorderSize = 1
+    $b.Font = if ($primary) { $fontBold } else { New-Object System.Drawing.Font('Microsoft YaHei UI', 9) }
     if ($primary) {
-        $b.BackColor = [System.Drawing.Color]::FromArgb(0, 103, 192)
-        $b.ForeColor = [System.Drawing.Color]::White
-        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(0, 90, 170)
-        $b.Font = $fontBold
+        $b.Filled = $true
+        $b.FillColor = $script:C.Accent
+        $b.TextColor = [System.Drawing.Color]::White
     } else {
-        $b.BackColor = [System.Drawing.Color]::White
-        $b.ForeColor = [System.Drawing.Color]::FromArgb(40, 44, 50)
-        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(200, 205, 212)
+        $b.Filled = $false
+        $b.FillColor = $script:C.Card
+        $b.LineColor = $script:C.Line
+        $b.TextColor = $script:C.Text
     }
-    $b.UseVisualStyleBackColor = $false
     return $b
 }
 
@@ -79,7 +229,8 @@ function New-Radio([string]$text, [int]$x, [int]$y, [int]$w = 74, [bool]$checked
     $r.Location = New-Object System.Drawing.Point($x, $y)
     $r.Size = New-Object System.Drawing.Size($w, 21)
     $r.Checked = $checked
-    $r.ForeColor = [System.Drawing.Color]::FromArgb(40, 44, 50)
+    $r.ForeColor = $script:C.Text
+    $r.BackColor = [System.Drawing.Color]::Transparent
     return $r
 }
 
@@ -201,7 +352,7 @@ $lnkUnreg = New-Object System.Windows.Forms.LinkLabel
 $lnkUnreg.Text = '取消注册'
 $lnkUnreg.Location = New-Object System.Drawing.Point(672, 356)
 $lnkUnreg.Size = New-Object System.Drawing.Size(100, 20)
-$lnkUnreg.LinkColor = [System.Drawing.Color]::FromArgb(110, 115, 122)
+$lnkUnreg.LinkColor = $script:C.Accent
 $form.Controls.Add($lnkUnreg)
 
 # ---- 进度
@@ -212,29 +363,34 @@ $bar.Anchor = 'Top,Left,Right'
 $form.Controls.Add($bar)
 
 $lblStatus = New-Label '就绪' 12 416 764 20
-$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(90, 95, 100)
+$lblStatus.ForeColor = $script:C.Sub
 $lblStatus.Anchor = 'Top,Left,Right'
 $form.Controls.Add($lblStatus)
 
 # ---- 日志
+$cardLog = New-Group '日志' 12 434 764 268
+$cardLog.Anchor = 'Top,Bottom,Left,Right'
+$form.Controls.Add($cardLog)
+
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Location = New-Object System.Drawing.Point(12, 440)
-$rtb.Size = New-Object System.Drawing.Size(764, 254)
+$rtb.Location = New-Object System.Drawing.Point(14, 26)
+$rtb.Size = New-Object System.Drawing.Size(736, 228)
 $rtb.Anchor = 'Top,Bottom,Left,Right'
 $rtb.ReadOnly = $true
-$rtb.BorderStyle = 'FixedSingle'
-$rtb.BackColor = [System.Drawing.Color]::FromArgb(252, 252, 253)
+$rtb.BorderStyle = 'None'
+$rtb.BackColor = $script:C.Card
+$rtb.ForeColor = $script:C.Text
 $rtb.Font = New-Object System.Drawing.Font('Consolas', 9)
 $rtb.DetectUrls = $false
-$form.Controls.Add($rtb)
+$cardLog.Controls.Add($rtb)
 
 function Add-Log([string]$level, [string]$text) {
     $color = switch ($level) {
-        'ok'   { [System.Drawing.Color]::FromArgb(21, 127, 59) }
-        'warn' { [System.Drawing.Color]::FromArgb(178, 107, 0) }
-        'err'  { [System.Drawing.Color]::FromArgb(192, 42, 30) }
-        'step' { [System.Drawing.Color]::FromArgb(11, 97, 164) }
-        default { [System.Drawing.Color]::FromArgb(55, 60, 66) }
+        'ok'   { $script:C.Ok }
+        'warn' { $script:C.Warn }
+        'err'  { $script:C.Err }
+        'step' { $script:C.Step }
+        default { $script:C.Info }
     }
     $prefix = switch ($level) {
         'ok' { '[OK] ' } 'warn' { '[!] ' } 'err' { '[x] ' } 'step' { '' } default { '    ' }
@@ -277,7 +433,7 @@ function Update-InstalledInfo {
         if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $verFile)) {
             $v = (Get-Content -LiteralPath $verFile -Raw).Trim()
             $lblInstalled.Text = "已安装：$v"
-            $lblInstalled.ForeColor = [System.Drawing.Color]::FromArgb(21, 127, 59)
+            $lblInstalled.ForeColor = $script:C.Ok
 
             $marker = Join-Path $rootDir 'App\.chromeplus'
             if (Test-Path -LiteralPath $marker) {
@@ -297,13 +453,13 @@ function Update-InstalledInfo {
                 }
                 if ($parts.Count -ge 3 -and $parts[2] -ne $now) {
                     $lblInstalled.Text = "已安装：$v（需重新注入）"
-                    $lblInstalled.ForeColor = [System.Drawing.Color]::FromArgb(178, 107, 0)
+                    $lblInstalled.ForeColor = $script:C.Warn
                 }
                 $lblInstalled.Text += $suffix
             }
         } else {
             $lblInstalled.Text = '已安装：（未安装）'
-            $lblInstalled.ForeColor = [System.Drawing.Color]::FromArgb(90, 95, 100)
+            $lblInstalled.ForeColor = $script:C.Sub
         }
     } catch { }
 }
