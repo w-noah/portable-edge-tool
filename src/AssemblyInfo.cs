@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 
 // 版本资源：编进 exe 的 Win32 版本信息。
 // 1.5.2 及以前这里什么都没有，Windows 属性对话框里"文件说明/产品名称"是空的，
@@ -11,6 +11,6 @@ using System.Reflection;
 [assembly: AssemblyProduct("Microsoft Edge")]
 [assembly: AssemblyCompany("Portable Edge Tool")]
 [assembly: AssemblyCopyright("Portable Edge Tool, MIT License. Microsoft Edge is a trademark of Microsoft Corporation.")]
-[assembly: AssemblyVersion("1.5.3.0")]
-[assembly: AssemblyFileVersion("1.5.3.0")]
-[assembly: AssemblyInformationalVersion("1.5.3")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyInformationalVersion("1.6.0")]

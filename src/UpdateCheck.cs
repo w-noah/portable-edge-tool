@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -11,7 +10,7 @@ using System.Windows.Forms;
 // Edge 新版本检测 —— 仿 MyChrome 的做法：
 //   本地版本从安装目录里读（App\.edge-version，没有就看 msedge.dll 的文件版本），
 //   远端版本问微软 Edge Update 的接口（跟真正的 Edge 更新器同一个地址），
-//   两者不一致就在托盘弹个气泡提醒。
+//   两者不一致就弹一个跟 MyChrome 一样的选项框：立即更新 / 跳过这个版本 / 下次再说。
 //
 // 关键点：这些活儿一律不在启动路径上做。
 //   浏览器照常由 Launcher 立刻拉起，Launcher 自己马上退出；
@@ -52,7 +51,8 @@ static class UpdateCheck
                 "-checkupdate \"" + root + "\"");
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
-            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            // 这里不能用 Hidden：带着 SW_HIDE 起来的话，后面那个提示框会一开始就是隐藏的
+            psi.WindowStyle = ProcessWindowStyle.Normal;
             Process.Start(psi);
         }
         catch { }
@@ -80,9 +80,13 @@ static class UpdateCheck
 
             if (string.IsNullOrEmpty(installed)) return;
             if (Compare(latest, installed) <= 0) return;
-            if (string.Equals(st.Notified, latest, StringComparison.OrdinalIgnoreCase)) return;
+            if (string.Equals(st.Skipped, latest, StringComparison.OrdinalIgnoreCase))
+            {
+                Log(work, "用户跳过过 " + latest + "，不再提示");
+                return;
+            }
 
-            Notify(work, root, latest, installed);
+            Prompt(work, root, latest, installed);
         }
         catch (Exception ex) { }
     }
@@ -177,55 +181,63 @@ static class UpdateCheck
 
     // ---------------------------------------------------------------- 提示
 
-    static void Notify(string work, string root, string latest, string installed)
+    // 选项框照 MyChrome 的做法（它那边是 MsgBox(64+3)）：
+    //   是   = 立即更新，打开控制台并直接开始一键部署 / 更新
+    //   否   = 跳过这个版本，以后不再问（换下一个版本还会问）
+    //   取消 = 这次先不动，下次检查到再问
+    static void Prompt(string work, string root, string latest, string installed)
     {
-        NotifyIcon icon = new NotifyIcon();
+        string msg =
+            "便携版 Edge 有新版本可以更新，现在下载吗？" + Environment.NewLine + Environment.NewLine +
+            "最新版本：\t" + latest + Environment.NewLine +
+            "你的版本：\t" + installed + Environment.NewLine + Environment.NewLine +
+            "是：立即更新" + Environment.NewLine +
+            "否：跳过这个版本（以后不再提示它）" + Environment.NewLine +
+            "取消：下次再说";
+
+        DialogResult r;
         try
         {
-            icon.Icon = LoadIcon();
-            icon.Text = "便携版 Edge";
-            icon.Visible = true;
-            icon.BalloonTipTitle = "Edge 有新版本 " + latest;
-            icon.BalloonTipText = "当前 " + installed + "，点这个气泡到控制台更新（数据不受影响）。";
-            icon.BalloonTipIcon = ToolTipIcon.Info;
-
-            bool clicked = false;
-            icon.BalloonTipClicked += delegate
-            {
-                clicked = true;
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo(Launcher.SelfExe, "-Gui");
-                    psi.UseShellExecute = false;
-                    psi.WorkingDirectory = Path.GetDirectoryName(Launcher.SelfExe);
-                    Process.Start(psi);
-                }
-                catch { }
-            };
-            icon.ShowBalloonTip(15000);
-
-            // 记下来，别同一个版本每次开机都弹
-            State st = State.Load(work);
-            st.Notified = latest;
-            st.Save(work);
-
-            // 气泡不点也要留它一会儿；点了或者 20 秒后自己退出
-            for (int i = 0; i < 200 && !clicked; i++) System.Threading.Thread.Sleep(100);
+            r = MessageBox.Show(msg, "便携版 Edge",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
         }
-        catch { }
-        finally
+        catch { return; }
+
+        State st = State.Load(work);
+
+        if (r == DialogResult.Yes)
         {
-            try { icon.Visible = false; icon.Dispose(); } catch { }
+            st.Notified = latest;
+            st.Skipped = "";
+            st.Save(work);
+            Log(work, "用户选择了立即更新 " + latest);
+            StartConsole(true);
+            return;
         }
+
+        if (r == DialogResult.No)
+        {
+            st.Skipped = latest;
+            st.Save(work);
+            Log(work, "用户跳过 " + latest);
+            return;
+        }
+
+        Log(work, "用户这次不更新（下次再提示）");
     }
 
-    static Icon LoadIcon()
+    // 打开控制台；autoUpdate = 直接开始一键部署 / 更新
+    static void StartConsole(bool autoUpdate)
     {
         try
         {
-            return Icon.ExtractAssociatedIcon(Launcher.SelfExe);
+            ProcessStartInfo psi = new ProcessStartInfo(Launcher.SelfExe,
+                autoUpdate ? "-Gui -AutoUpdate" : "-Gui");
+            psi.UseShellExecute = false;
+            psi.WorkingDirectory = Path.GetDirectoryName(Launcher.SelfExe);
+            Process.Start(psi);
         }
-        catch { return SystemIcons.Application; }
+        catch { }
     }
 
     // ---------------------------------------------------------------- 状态文件
@@ -237,6 +249,7 @@ static class UpdateCheck
         public string Latest = "";
         public string Installed = "";
         public string Notified = "";
+        public string Skipped = "";
 
         static string PathOf(string work) { return Path.Combine(work, "update.state"); }
 
@@ -257,6 +270,7 @@ static class UpdateCheck
                     else if (k == "latest") s.Latest = v;
                     else if (k == "installed") s.Installed = v;
                     else if (k == "notified") s.Notified = v;
+                    else if (k == "skipped") s.Skipped = v;
                 }
             }
             catch { }
@@ -272,6 +286,7 @@ static class UpdateCheck
                 sb.AppendLine("latest=" + (Latest ?? ""));
                 sb.AppendLine("installed=" + (Installed ?? ""));
                 sb.AppendLine("notified=" + (Notified ?? ""));
+                sb.AppendLine("skipped=" + (Skipped ?? ""));
                 File.WriteAllText(PathOf(work), sb.ToString(), new UTF8Encoding(false));
             }
             catch { }

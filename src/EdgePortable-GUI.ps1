@@ -4,6 +4,13 @@
     参考 MyChrome 的布局：安装目录 + 通道/架构 + 标签页增强选项 + 进度条 + 日志。
     所有耗时操作（下载、解包、注入）都在后台 runspace 里跑，界面不卡。
 #>
+param(
+    # 由 PortableEdge.exe -Gui -AutoUpdate 传进来：检测到新版本后直接把更新跑起来
+    [switch]$AutoUpdate,
+    # 老版本 exe 会把 -Gui 一起转过来，这里收下（不用）
+    [switch]$Gui
+)
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -561,6 +568,10 @@ if (Test-Path -LiteralPath $exeIcon) {
 Update-InstalledInfo
 Update-UiFromIni
 Add-Log 'info' '欢迎使用便携版 Edge 控制台'
+if ($AutoUpdate) {
+    Add-Log 'step' '从升级提示进来的，自动开始一键部署 / 更新'
+    Start-Work 'deploy'
+}
 Add-Log 'info' '「一键部署 / 更新」= 下载最新版 Edge + 解包 + 注入 Chrome++ + 应用上面的标签页设置'
 Add-Log 'info' 'Edge 升级后重跑一次会自动重新注入；「设为默认浏览器」写在当前用户注册表，不需要管理员'
 

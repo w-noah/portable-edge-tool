@@ -23,7 +23,7 @@ static class Launcher
 {
     const string AppName = "PortableEdgeTool";   // 旧版本放脚本的目录名，现在只用于迁移
     const string WorkFolderName = "PortableEdge"; // 脚本目录：跟 exe 同级
-    const string Version = "1.5.3";
+    const string Version = "1.6.0";
 
     // 这些是本工具自己的开关；第一个参数命中就按"管理命令"处理，其余一律当浏览器参数
     static readonly string[] ToolSwitches = {
@@ -117,7 +117,9 @@ static class Launcher
         sb.Append("-NoProfile -ExecutionPolicy Bypass ");
         if (gui) sb.Append("-WindowStyle Hidden ");
         sb.Append("-File \"").Append(script).Append('"');
-        for (int i = 0; i < args.Length; i++)
+        // 界面脚本自己就是界面，-Gui 这个开关不用往里传
+        // （传了会变成它不认识的命名参数，PowerShell 直接报参数绑定失败）
+        for (int i = gui ? 1 : 0; i < args.Length; i++)
         {
             sb.Append(' ');
             sb.Append(args[i].IndexOf(' ') >= 0 ? "\"" + args[i] + "\"" : args[i]);

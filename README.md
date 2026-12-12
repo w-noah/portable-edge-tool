@@ -80,6 +80,13 @@ build.ps1                   编译脚本
 
 ## 变更记录
 
+**1.6.0**
+
+- 升级提示改成选项框（跟 MyChrome 的 `MsgBox(64+3)` 一个意思）：**是** = 立即更新，直接打开控制台并自动开始「一键部署 / 更新」；**否** = 跳过这个版本，以后不再提它（换下一个版本照常提示）；**取消** = 这次不动，下次检查到再问。
+- 托盘气泡那种做法在 Win10/11 上行不通：系统把气泡换成了 toast，`BalloonTipClicked` 基本收不到，点了就是没反应——这就是之前「提示了但打不开控制台」的原因，已经整套换掉。
+- 检查子进程不再用 `SW_HIDE` 启动，否则它弹出来的对话框会一开始就是隐藏的。
+- 新增 `PortableEdge.exe -Gui -AutoUpdate` 开关，界面会跳过"等你点按钮"直接开始更新。
+
 **1.5.3**
 
 - 给入口 exe 补上 Windows 版本资源（`FileDescription` / `ProductName` = `Microsoft Edge`、文件版本 = 工具版本）。1.5.2 及以前的 exe 这三项是空的，属性对话框、任务栏悬停提示、任务管理器里就显示成一串不成样子的名字，这也是同一份 Edge 在有些地方显示 `Microsoft Edge`、有些地方显示 `Microsoft Edge Internal` 的直接原因：浏览器本体 `App\msedge.exe` 的 `FileDescription` 是 `Microsoft Edge`，空描述的入口 exe 则由系统按 AUMID 回退去猜。
