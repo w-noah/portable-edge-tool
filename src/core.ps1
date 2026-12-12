@@ -189,6 +189,10 @@ function Get-RemoteFile([string]$url, [string]$outFile, [string]$ua = 'Mozilla/5
             Report-Progress -1 ''
         }
         return (Get-Item -LiteralPath $outFile).Length
+    } catch {
+        # 半截文件留着会被下次当成“已下载”复用，失败就清掉
+        try { if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force } } catch { }
+        throw
     } finally {
         $client.Dispose()
     }
@@ -359,10 +363,13 @@ function Resolve-EdgePackage {
                 if (-not $full) { throw "没找到完整安装包（返回 $($list.Count) 个文件）" }
 
                 $dl = $full.Url
+                # 微软 CDN 给完整包的是明文 http 链接，这些主机多数不开 TLS，
+                # 把 http 硬改写成 https 只会握手失败——就是那句「HTTPS 取包失败」。
+                # 所以按原样下载；真下不动时再反过来试 https。
                 if ($dl -match '^http://') {
                     return [pscustomobject]@{
                         Version = $ver; App = $app; FileId = $full.FileId
-                        Url = ('https://' + $dl.Substring(7)); FallbackUrl = $dl
+                        Url = $dl; FallbackUrl = ('https://' + $dl.Substring(7))
                     }
                 }
                 return [pscustomobject]@{ Version = $ver; App = $app; FileId = $full.FileId; Url = $dl; FallbackUrl = $null }
@@ -415,7 +422,7 @@ function Install-Edge {
             $size = Get-RemoteFile $Package.Url $pkgFile 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
         } catch {
             if ($Package.FallbackUrl) {
-                Write-Warn2 'HTTPS 取包失败，改用微软 CDN 的原始 http 链接'
+                Write-Warn2 '取包失败，换同一文件的反向协议再试一次'
                 $size = Get-RemoteFile $Package.FallbackUrl $pkgFile 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
             } else { throw }
         }
