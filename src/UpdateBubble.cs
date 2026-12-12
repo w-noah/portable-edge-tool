@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 // 托盘气泡式的升级提示：自己画一个小窗，贴在任务栏右上方。
 //
@@ -13,8 +14,8 @@ using System.Windows.Forms;
 //   按钮的点击还要靠 COM 激活器（INotificationActivationCallback）或协议激活，
 //   要往注册表里写一堆东西，换个 Windows 版本行为还不一样。
 //
-// 所以这里自己画：无边框、置顶、不抢焦点（WS_EX_NOACTIVATE）、不进 Alt+Tab，
-// 里面三个按钮直接点，30 秒没人理就等于"下次再说"。
+// 外观照 Windows 11 的通知卡片做：白底圆角、细边框、投影、左上图标，
+// 底部三个圆角按钮，跟随系统深色模式，不抢焦点（WS_EX_NOACTIVATE）、不进 Alt+Tab。
 static class UpdateBubble
 {
     public static DialogResult Show(string latest, string installed)
@@ -24,89 +25,110 @@ static class UpdateBubble
         return f.Result;
     }
 
+    // 系统是不是深色模式
+    static bool IsDark()
+    {
+        try
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+            {
+                if (k != null)
+                {
+                    object v = k.GetValue("AppsUseLightTheme");
+                    if (v is int) return (int)v == 0;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
     class BubbleForm : Form
     {
         public DialogResult Result = DialogResult.Cancel;
 
         readonly Timer timer = new Timer();
-        readonly Color Border = Color.FromArgb(208, 213, 221);
-        readonly Color Primary = Color.FromArgb(0, 103, 192);
-        readonly Color TextMain = Color.FromArgb(32, 36, 42);
-        readonly Color TextSub = Color.FromArgb(96, 102, 112);
+        readonly bool dark = IsDark();
+
+        readonly Color Card, Line, TitleColor, SubColor, Accent;
 
         public BubbleForm(string latest, string installed)
         {
+            if (dark)
+            {
+                Card = Color.FromArgb(44, 44, 44);
+                Line = Color.FromArgb(74, 74, 74);
+                TitleColor = Color.FromArgb(245, 245, 245);
+                SubColor = Color.FromArgb(198, 198, 198);
+                Accent = Color.FromArgb(76, 148, 231);
+            }
+            else
+            {
+                Card = Color.FromArgb(251, 251, 251);
+                Line = Color.FromArgb(226, 226, 226);
+                TitleColor = Color.FromArgb(26, 26, 26);
+                SubColor = Color.FromArgb(90, 90, 90);
+                Accent = Color.FromArgb(0, 103, 192);
+            }
+
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            BackColor = Color.White;
+            BackColor = Card;
             DoubleBuffered = true;
-            ClientSize = new Size(392, 170);
+            ClientSize = new Size(404, 178);
             Text = "便携版 Edge";
 
-            // 右下角，避开任务栏
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(wa.Right - Width - 16, wa.Bottom - Height - 12);
+            Location = new Point(wa.Right - Width - 20, wa.Bottom - Height - 14);
 
-            // 圆角
-            try
-            {
-                GraphicsPath path = new GraphicsPath();
-                int r = 10;
-                path.AddArc(0, 0, r * 2, r * 2, 180, 90);
-                path.AddArc(Width - r * 2, 0, r * 2, r * 2, 270, 90);
-                path.AddArc(Width - r * 2, Height - r * 2, r * 2, r * 2, 0, 90);
-                path.AddArc(0, Height - r * 2, r * 2, r * 2, 90, 90);
-                path.CloseFigure();
-                Region = new Region(path);
-            }
-            catch { }
+            Paint += delegate(object s, PaintEventArgs e) { PaintCard(e.Graphics); };
 
-            // 图标
             PictureBox icon = new PictureBox();
-            icon.Location = new Point(16, 16);
-            icon.Size = new Size(32, 32);
+            icon.Location = new Point(20, 20);
+            icon.Size = new Size(26, 26);
             icon.SizeMode = PictureBoxSizeMode.Zoom;
+            icon.BackColor = Color.Transparent;
             try { icon.Image = Icon.ExtractAssociatedIcon(Launcher.SelfExe).ToBitmap(); } catch { }
             Controls.Add(icon);
 
             Label title = new Label();
             title.Text = "Microsoft Edge 有新版本";
-            title.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
-            title.ForeColor = TextMain;
+            title.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+            title.ForeColor = TitleColor;
+            title.BackColor = Color.Transparent;
             title.AutoSize = false;
-            title.Location = new Point(60, 14);
-            title.Size = new Size(320, 22);
+            title.Location = new Point(58, 18);
+            title.Size = new Size(330, 24);
             Controls.Add(title);
 
             Label body = new Label();
-            body.Text = "最新版本  " + latest + "\r\n当前版本  " + installed;
+            body.Text = "最新版本  " + latest + "\r\n当前版本  " + installed + "\r\n更新会保留 Data 与 chrome++.ini 设置";
             body.Font = new Font("Microsoft YaHei UI", 9f);
-            body.ForeColor = TextSub;
+            body.ForeColor = SubColor;
+            body.BackColor = Color.Transparent;
             body.AutoSize = false;
-            body.Location = new Point(60, 40);
-            body.Size = new Size(320, 40);
+            body.Location = new Point(58, 44);
+            body.Size = new Size(330, 62);
             Controls.Add(body);
 
-            Label hint = new Label();
-            hint.Text = "更新会保留你的 Data 和 chrome++.ini 设置";
-            hint.Font = new Font("Microsoft YaHei UI", 8.5f);
-            hint.ForeColor = Color.FromArgb(140, 146, 156);
-            hint.AutoSize = false;
-            hint.Location = new Point(60, 84);
-            hint.Size = new Size(320, 18);
-            Controls.Add(hint);
-
-            Button btnYes = MakeButton("立即更新", 232, 120, 144, 32, true);
+            RoundedButton btnYes = new RoundedButton("立即更新", Accent, Color.White, Color.Transparent, true, dark);
+            btnYes.Location = new Point(266, 124);
+            btnYes.Size = new Size(118, 32);
             btnYes.Click += delegate { Finish(DialogResult.Yes); };
             Controls.Add(btnYes);
 
-            Button btnSkip = MakeButton("跳过这个版本", 112, 120, 112, 32, false);
+            RoundedButton btnSkip = new RoundedButton("跳过这个版本", Card, TitleColor, Line, false, dark);
+            btnSkip.Location = new Point(146, 124);
+            btnSkip.Size = new Size(112, 32);
             btnSkip.Click += delegate { Finish(DialogResult.No); };
             Controls.Add(btnSkip);
 
-            Button btnLater = MakeButton("下次再说", 16, 120, 88, 32, false);
+            RoundedButton btnLater = new RoundedButton("下次再说", Card, TitleColor, Line, false, dark);
+            btnLater.Location = new Point(20, 124);
+            btnLater.Size = new Size(88, 32);
             btnLater.Click += delegate { Finish(DialogResult.Cancel); };
             Controls.Add(btnLater);
 
@@ -115,30 +137,29 @@ static class UpdateBubble
             timer.Start();
         }
 
-        Button MakeButton(string text, int x, int y, int w, int h, bool primary)
+        void PaintCard(Graphics g)
         {
-            Button b = new Button();
-            b.Text = text;
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, h);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 1;
-            b.Font = new Font("Microsoft YaHei UI", 9f);
-            b.Cursor = Cursors.Hand;
-            b.UseVisualStyleBackColor = false;
-            if (primary)
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath path = Round(r, 12))
+            using (SolidBrush b = new SolidBrush(Card))
+            using (Pen p = new Pen(Line))
             {
-                b.BackColor = Primary;
-                b.ForeColor = Color.White;
-                b.FlatAppearance.BorderColor = Color.FromArgb(0, 90, 170);
+                g.FillPath(b, path);
+                g.DrawPath(p, path);
             }
-            else
-            {
-                b.BackColor = Color.White;
-                b.ForeColor = TextMain;
-                b.FlatAppearance.BorderColor = Border;
-            }
-            return b;
+        }
+
+        internal static GraphicsPath Round(Rectangle r, int radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            int d = radius * 2;
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
         }
 
         void Finish(DialogResult r)
@@ -148,26 +169,10 @@ static class UpdateBubble
             Close();
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnHandleCreated(EventArgs e)
         {
-            base.OnPaint(e);
-            using (Pen p = new Pen(Border))
-            {
-                Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-                try
-                {
-                    GraphicsPath path = new GraphicsPath();
-                    int rad = 10;
-                    path.AddArc(r.X, r.Y, rad * 2, rad * 2, 180, 90);
-                    path.AddArc(r.Right - rad * 2, r.Y, rad * 2, rad * 2, 270, 90);
-                    path.AddArc(r.Right - rad * 2, r.Bottom - rad * 2, rad * 2, rad * 2, 0, 90);
-                    path.AddArc(r.X, r.Bottom - rad * 2, rad * 2, rad * 2, 90, 90);
-                    path.CloseFigure();
-                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    e.Graphics.DrawPath(p, path);
-                }
-                catch { e.Graphics.DrawRectangle(p, r); }
-            }
+            base.OnHandleCreated(e);
+            try { Region = new Region(Round(new Rectangle(0, 0, Width, Height), 12)); } catch { }
         }
 
         // 不抢焦点：不激活窗口，也不进 Alt+Tab
@@ -178,6 +183,7 @@ static class UpdateBubble
                 CreateParams cp = base.CreateParams;
                 cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
                 cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW
+                cp.ClassStyle |= 0x00020000; // CS_DROPSHADOW，给个投影
                 return cp;
             }
         }
@@ -185,6 +191,78 @@ static class UpdateBubble
         protected override bool ShowWithoutActivation
         {
             get { return true; }
+        }
+    }
+
+    // 圆角按钮（WinForms 自带按钮是直角的，这里自己画）
+    class RoundedButton : Button
+    {
+        readonly Color Face, TextColor, LineColor;
+        readonly bool filled, dark;
+        bool hover, down;
+
+        public RoundedButton(string text, Color face, Color textColor, Color line, bool filled, bool dark)
+        {
+            Text = text;
+            Face = face;
+            TextColor = textColor;
+            LineColor = line;
+            this.filled = filled;
+            this.dark = dark;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            BackColor = Color.Transparent;
+            ForeColor = textColor;
+            Font = new Font("Microsoft YaHei UI", 9f);
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : Color.White);
+
+            Color face = Face;
+            if (filled)
+            {
+                if (down) face = Blend(Face, Color.Black, 0.18f);
+                else if (hover) face = Blend(Face, Color.White, 0.12f);
+            }
+            else
+            {
+                if (down) face = dark ? Color.FromArgb(60, 60, 60) : Color.FromArgb(232, 232, 232);
+                else if (hover) face = dark ? Color.FromArgb(52, 52, 52) : Color.FromArgb(243, 243, 243);
+            }
+
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath path = BubbleForm.Round(r, 8))
+            using (SolidBrush b = new SolidBrush(face))
+            {
+                g.FillPath(b, path);
+                if (!filled)
+                {
+                    using (Pen p = new Pen(LineColor)) g.DrawPath(p, path);
+                }
+            }
+
+            TextRenderer.DrawText(g, Text, Font, r, filled ? Color.White : TextColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+
+        static Color Blend(Color a, Color b, float k)
+        {
+            return Color.FromArgb(
+                (int)(a.R + (b.R - a.R) * k),
+                (int)(a.G + (b.G - a.G) * k),
+                (int)(a.B + (b.B - a.B) * k));
         }
     }
 }
