@@ -92,7 +92,8 @@ public class PeCard : GroupBox
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.Clear(Surface(Parent));
         RectangleF r = new RectangleF(1.5f, 1.5f, Width - 3f, Height - 3f);
         using (GraphicsPath path = RoundF(r, Radius))
         using (SolidBrush b = new SolidBrush(Fill))
@@ -107,6 +108,20 @@ public class PeCard : GroupBox
             TextRenderer.DrawText(g, Text, f, new Point(14, 7), TitleColor,
                 TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         }
+    }
+
+    // 逐级向上找真正有颜色的背景：卡片自己是透明 BackColor，直接取 Parent.BackColor 会拿到
+    // Color.Transparent，GDI 清屏时按黑色算，于是卡片里的按钮边缘发黑、看着像老式方角按钮。
+    public static Color Surface(Control c)
+    {
+        while (c != null)
+        {
+            PeCard pc = c as PeCard;
+            if (pc != null) return pc.Fill;
+            if (c.BackColor.A == 255) return c.BackColor;
+            c = c.Parent;
+        }
+        return SystemColors.Control;
     }
 
     public static GraphicsPath RoundF(RectangleF r, float radius)
@@ -167,7 +182,8 @@ public class PePill : Button
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        Color back = Parent != null ? Parent.BackColor : SystemColors.Control;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        Color back = PeCard.Surface(Parent);
         g.Clear(back);
 
         Color face = FillColor;
@@ -176,15 +192,20 @@ public class PePill : Button
         else if (hover) face = Blend(FillColor, Filled ? Color.White : Color.Black, 0.06f);
 
         Rectangle r = new Rectangle(0, 0, Width, Height);
-        RectangleF rf = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-        using (GraphicsPath path = PeCard.RoundF(rf, Radius))
-        using (SolidBrush b = new SolidBrush(face))
+        RectangleF rf = new RectangleF(0, 0, Width, Height);
+        // 描边用“外层填边框色 + 内层填面色”两刀画，避免 1px 抗锯齿被摊成两行半透明（那样看着发虚发灰）
+        Color line = LineColor;
+        if (Enabled && hover) line = Blend(line, Color.Black, 0.22f);
+        if (!Enabled) line = Blend(line, back, 0.6f);
+        using (GraphicsPath outer = PeCard.RoundF(rf, Radius))
+        using (SolidBrush ob = new SolidBrush(Filled || !Enabled ? face : line))
+            g.FillPath(ob, outer);
+        if (!Filled)
         {
-            g.FillPath(b, path);
-            if (!Filled)
-            {
-                using (Pen pen = new Pen(Enabled ? LineColor : Blend(LineColor, back, 0.6f))) g.DrawPath(pen, path);
-            }
+            RectangleF innerRf = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+            using (GraphicsPath inner = PeCard.RoundF(innerRf, Math.Max(1f, Radius - 1f)))
+            using (SolidBrush ib = new SolidBrush(face))
+                g.FillPath(ib, inner);
         }
 
         Color tc = Enabled ? TextColor : Blend(TextColor, face, 0.55f);
@@ -240,6 +261,16 @@ public class PeBar : Control
         set { ind = value; tick.Enabled = value; if (value) off = -80; Invalidate(); }
     }
 
+    static Color Surface(Control c)
+    {
+        while (c != null)
+        {
+            if (c.BackColor.A == 255) return c.BackColor;
+            c = c.Parent;
+        }
+        return SystemColors.Control;
+    }
+
     static GraphicsPath Round(RectangleF r, float radius)
     {
         GraphicsPath path = new GraphicsPath();
@@ -258,7 +289,8 @@ public class PeBar : Control
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.Clear(Surface(Parent));
 
         float h = 6f;
         float y = (Height - h) / 2f;
