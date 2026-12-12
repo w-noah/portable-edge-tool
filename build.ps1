@@ -29,6 +29,7 @@ $args += (Join-Path $root 'src\Launcher.cs')
 $args += (Join-Path $root 'src\BrowserEntry.cs')
 $args += (Join-Path $root 'src\UpdateCheck.cs')
 $args += (Join-Path $root 'src\AssemblyInfo.cs')
+$args += (Join-Path $root 'src\UpdateBubble.cs')
 
 $log = & $csc $args 2>&1
 if ($log) { $log | ForEach-Object { Write-Host $_ } }

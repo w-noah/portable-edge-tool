@@ -80,6 +80,13 @@ build.ps1                   编译脚本
 
 ## 变更记录
 
+**1.7.0**
+
+- 升级提示改成**自绘托盘气泡**：贴在任务栏右上方，图标 + "Microsoft Edge 有新版本" + 两个版本号，下面是「立即更新 / 跳过这个版本 / 下次再说」三个按钮，**直接在气泡里点**，30 秒没人理等于「下次再说」。窗口带 `WS_EX_NOACTIVATE`，弹出来不抢焦点、不进 Alt+Tab。
+- 为什么不用系统气泡：`NotifyIcon.ShowBalloonTip` 在 Win10/11 会被转成 toast，**正文能显示但没有按钮**，`BalloonTipClicked` 也常常收不到，所以点了没反应。
+- 为什么不用真 toast（`Windows.UI.Notifications`）：未打包的桌面程序要发带按钮的 toast，得有带 AUMID 的开始菜单快捷方式，按钮点击还要靠 COM 激活器（`INotificationActivationCallback`）或协议激活注册，注册表要写不少东西，不同 Windows 版本行为还不太一样。自己画一个几百行就够，还能保证一定画得出来。
+- 语义不变：是=立即更新（打开控制台并自动开始一键部署 / 更新）、否=跳过这个版本、取消=下次再说。画不出来时退回普通 `MessageBox`，不会把提示吞掉。
+
 **1.6.1**
 
 - 用绝对路径调用 `powershell.exe`（`%WINDIR%\System32\WindowsPowerShell\v1.0\powershell.exe`）。以前是直接写文件名靠 PATH 找，遇到 PATH 里没有 `System32` 的启动环境（精简过的 shell、某些软件拉起来的进程）就"启动失败"，控制台和自动更新都起不来，界面上只闪一下错误框。

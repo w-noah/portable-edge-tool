@@ -181,7 +181,7 @@ static class UpdateCheck
 
     // ---------------------------------------------------------------- 提示
 
-    // 选项框照 MyChrome 的做法（它那边是 MsgBox(64+3)）：
+    // 提示框照 MyChrome 的做法（它那边是 MsgBox(64+3)），只是换成自绘气泡：
     //   是   = 立即更新，打开控制台并直接开始一键部署 / 更新
     //   否   = 跳过这个版本，以后不再问（换下一个版本还会问）
     //   取消 = 这次先不动，下次检查到再问
@@ -198,10 +198,15 @@ static class UpdateCheck
         DialogResult r;
         try
         {
-            r = MessageBox.Show(msg, "便携版 Edge",
-                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+            // 自绘的托盘气泡：右下角，三个按钮直接点，不抢焦点
+            r = UpdateBubble.Show(latest, installed);
         }
-        catch { return; }
+        catch
+        {
+            // 万一画不出来，退回普通对话框，别把提示吞了
+            try { r = MessageBox.Show(msg, "便携版 Edge", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information); }
+            catch { return; }
+        }
 
         State st = State.Load(work);
 
