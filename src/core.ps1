@@ -198,6 +198,101 @@ function Get-RemoteFile([string]$url, [string]$outFile, [string]$ua = 'Mozilla/5
     }
 }
 
+# 微软 CDN 对单条连接限速（实测每个连接只有 0.3~0.6 MB/s），多开几条连接各取一段能成倍提速。
+# 只有知道总大小、且服务端支持 Range 时才走这条；失败自动退回单连接。
+function Get-RemoteFileMulti([string]$url, [string]$outFile, [int64]$size, [string]$ua = 'Mozilla/5.0', [int]$connections = 32) {
+    if ($size -lt 8MB -or $connections -lt 2) { return (Get-RemoteFile $url $outFile $ua) }
+
+    $parts   = New-Object System.Collections.ArrayList
+    $clients = New-Object System.Collections.ArrayList
+    $tasks   = New-Object System.Collections.ArrayList
+    $files   = New-Object System.Collections.ArrayList
+    try {
+        $chunk = [int64][Math]::Ceiling($size / $connections)
+        $n = 0
+        for ($i = 0; $i -lt $connections; $i++) {
+            $from = [int64]($i * $chunk)
+            if ($from -ge $size) { break }
+            $to = [int64][Math]::Min($from + $chunk - 1, $size - 1)
+            $pf = "$outFile.$i.part"
+            if (Test-Path -LiteralPath $pf) { Remove-Item -LiteralPath $pf -Force }
+            [void]$parts.Add($pf)
+            $cl = New-HttpClient $ua 20
+            [void]$clients.Add($cl)
+            $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $url)
+            $req.Headers.Range = New-Object System.Net.Http.Headers.RangeHeaderValue($from, $to)
+            [void]$files.Add([IO.File]::Create($pf))
+            [void]$tasks.Add($cl.SendAsync($req, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead))
+            $n++
+        }
+
+        # 先把响应头都等到，拿到流的连接才参与读取
+        $live = New-Object System.Collections.ArrayList
+        for ($i = 0; $i -lt $n; $i++) {
+            $resp = $tasks[$i].GetAwaiter().GetResult()
+            $code = [int]$resp.StatusCode
+            if ($code -ne 206 -and $code -ne 200) { throw "分段请求返回 HTTP $code" }
+            [void]$live.Add(@{ Idx = $i; Stream = $resp.Content.ReadAsStreamAsync().GetAwaiter().GetResult() })
+        }
+
+        $buf = New-Object byte[] (1MB)
+        $done = 0L
+        $lastShown = -1
+        while ($live.Count -gt 0) {
+            $next = New-Object System.Collections.ArrayList
+            foreach ($it in $live) {
+                $got = 0
+                try { $got = $it.Stream.Read($buf, 0, $buf.Length) } catch { $got = 0 }
+                if ($got -gt 0) {
+                    $files[$it.Idx].Write($buf, 0, $got)
+                    $done += $got
+                    [void]$next.Add($it)
+                } else {
+                    try { $it.Stream.Dispose() } catch { }
+                }
+            }
+            $live = $next
+            $pct = [int](($done * 100) / $size)
+            if ($pct -ne $lastShown) {
+                Report-Progress $pct ("{0:N1} / {1:N1} MB（{2} 线程）" -f ($done / 1MB), ($size / 1MB), $n)
+                $lastShown = $pct
+            }
+        }
+
+        foreach ($fs in $files) { try { $fs.Dispose() } catch { } }
+        $files.Clear()
+
+        $out = [IO.File]::Create($outFile)
+        try {
+            foreach ($pf in $parts) {
+                $in = [IO.File]::OpenRead($pf)
+                try { $in.CopyTo($out, 1MB) } finally { $in.Dispose() }
+            }
+        } finally { $out.Dispose() }
+        foreach ($pf in $parts) { Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue }
+        Report-Progress -1 ''
+        return (Get-Item -LiteralPath $outFile).Length
+    } catch {
+        foreach ($fs in $files) { try { $fs.Dispose() } catch { } }
+        foreach ($pf in $parts) { try { Remove-Item -LiteralPath $pf -Force } catch { } }
+        try { if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force } } catch { }
+        Write-Warn2 ("分段下载没成（{0}），改用单连接重试" -f $_.Exception.Message)
+        return (Get-RemoteFile $url $outFile $ua)
+    } finally {
+        foreach ($cl in $clients) { try { $cl.Dispose() } catch { } }
+        Report-Progress -1 ''
+    }
+}
+
+# 官方接口给了包的 SHA256（base64），拿来核对下载结果对不对
+function Get-Sha256Base64([string]$path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $fs = [IO.File]::OpenRead($path)
+        try { return [Convert]::ToBase64String($sha.ComputeHash($fs)) } finally { $fs.Dispose() }
+    } finally { $sha.Dispose() }
+}
+
 function Get-HttpText([string]$url, [string]$ua = 'Mozilla/5.0') {
     $client = New-HttpClient $ua 30
     try { return $client.GetStringAsync($url).GetAwaiter().GetResult() }
@@ -369,10 +464,15 @@ function Resolve-EdgePackage {
                 if ($dl -match '^http://') {
                     return [pscustomobject]@{
                         Version = $ver; App = $app; FileId = $full.FileId
+                        Size = [int64]$full.SizeInBytes; Sha256 = $full.Hashes.Sha256
                         Url = $dl; FallbackUrl = ('https://' + $dl.Substring(7))
                     }
                 }
-                return [pscustomobject]@{ Version = $ver; App = $app; FileId = $full.FileId; Url = $dl; FallbackUrl = $null }
+                                return [pscustomobject]@{
+                    Version = $ver; App = $app; FileId = $full.FileId
+                    Size = [int64]$full.SizeInBytes; Sha256 = $full.Hashes.Sha256
+                    Url = $dl; FallbackUrl = $null
+                }
             } catch {
                 $lastErr = $_
                 if ($i -lt 3) { Start-Sleep -Milliseconds (400 * $i) }
@@ -418,16 +518,27 @@ function Install-Edge {
 
     if ($needDownload) {
         Write-Step "下载 Edge $($Package.Version) 安装包"
+        $dlUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
         try {
-            $size = Get-RemoteFile $Package.Url $pkgFile 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+            $size = Get-RemoteFileMulti $Package.Url $pkgFile $Package.Size $dlUa
         } catch {
             if ($Package.FallbackUrl) {
                 Write-Warn2 '取包失败，换同一文件的反向协议再试一次'
-                $size = Get-RemoteFile $Package.FallbackUrl $pkgFile 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+                $size = Get-RemoteFileMulti $Package.FallbackUrl $pkgFile $Package.Size $dlUa
             } else { throw }
         }
         Write-Ok ("下载完成：{0:N1} MB" -f ($size / 1MB))
         if ($size -lt 50MB) { throw "安装包太小（$size 字节），八成被拦截或返回了错误页。" }
+
+        # 对不上官方哈希就是坏包，删掉重下，别拿去解包
+        if ($Package.Sha256) {
+            $got = Get-Sha256Base64 $pkgFile
+            if ($got -ne $Package.Sha256) {
+                Remove-Item -LiteralPath $pkgFile -Force -ErrorAction SilentlyContinue
+                throw '安装包校验失败（SHA256 与官方值不符），已删除，请重试。'
+            }
+            Write-Ok '安装包校验通过（SHA256）'
+        }
     }
 
     Write-Step '解包'
