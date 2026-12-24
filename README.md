@@ -1,4 +1,4 @@
-# 便携 Edge 控制台（PortableEdge）
+﻿# 便携 Edge 控制台（PortableEdge）
 
 [![build](https://github.com/w-noah/portable-edge-tool/actions/workflows/build.yml/badge.svg)](https://github.com/w-noah/portable-edge-tool/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/w-noah/portable-edge-tool)](https://github.com/w-noah/portable-edge-tool/releases/latest)
@@ -79,6 +79,11 @@ build.ps1                   编译脚本
 ```
 
 ## 变更记录
+
+**1.9.7**
+
+- 跟随上游 Chrome++ 1.21.0 的注入名规则：注入项从 `version-<arch>.dll` 改成 `lz32.dll`（子进程由 System32 同名 DLL 顶替，我们这份只留在浏览器主进程）。从旧版升级时会先 `setdll /r` 卸掉旧导入，再把旧 DLL 改名留档，避免两份 Chrome++ 同时加载。
+- 自建补丁包布局照上游 `setdll.7z`：`x64/lz32.dll` + `chrome++.ini` + 许可证，安装时按注入名自动找 DLL，不再只认 `version.dll`。
 
 **1.9.6**
 
