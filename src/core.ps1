@@ -27,7 +27,7 @@ $script:BrowserKey  = 'PortableEdge'
 $script:BrowserName = '便携版 Edge'
 
 # Chromium 启动开关。RendererAppContainer 必须关掉：Edge 的「渲染进程 AppContainer 沙箱」
-# 不允许加载注入进去的 Chrome++（version-x64.dll），渲染进程起不来时页面会报 STATUS_ACCESS_DENIED。
+# 不允许加载注入进去的 Chrome++（1.21.0 起注入名是 lz32.dll，旧版是 version-<arch>.dll），渲染进程起不来时页面会报 STATUS_ACCESS_DENIED。
 # 换过数据目录的 profile 更容易触发，因为 AppContainer 的灰度状态记在 <数据目录>\Local State 里。
 $script:ExtraSwitches = '--disable-features=WinSboxNoFakeGdiInit,RendererAppContainer'
 $script:LogSink     = $null
@@ -400,7 +400,7 @@ function Test-PeImports([string]$Path, [string]$DllName) {
 # ---------------------------------------------------------------- 运行状态
 
 function Test-EdgeRunning {
-    # 判断这个安装目录里的 Edge 是否还开着（开着就没法替换 msedge.exe / version-x64.dll）
+    # 判断这个安装目录里的 Edge 是否还开着（开着就没法替换 msedge.exe / 注入的 DLL）
     $count = 0
     foreach ($cp in @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction SilentlyContinue)) {
         if ($cp.ExecutablePath -and $cp.ExecutablePath.StartsWith($script:AppDir, 'OrdinalIgnoreCase')) { $count++ }
@@ -825,6 +825,14 @@ new_tab_disable_name=$v4
     Write-Ok ("chrome++.ini 已就地更新：{0}" -f ($changed -join '，'))
     Write-Info '其余设置（注释、keymapping 等）原样保留'
 }
+function Get-ChromePlusDllName {
+    param([string]$Tag, [string]$Arch = 'x64')
+    # 上游 1.21.0 的 Action Required：注入名由 version-<arch>.dll 改成 lz32.dll。
+    # 装进导入表后，子进程由 System32 里的同名 DLL 顶替，我们这份只留在浏览器主进程。
+    try { $v = [version]$Tag } catch { $v = $null }
+    if ($v -and $v -ge [version]'1.21.0') { return 'lz32.dll' }
+    return "version-$Arch.dll"
+}
 function Install-ChromePlus {
     param(
         [string]$Arch,
@@ -838,6 +846,9 @@ function Install-ChromePlus {
     Assert-EdgeClosed
     $tag = Get-ChromePlusTag
     Write-Ok "Chrome++ 最新版本：$tag"
+
+    # 注入名按上游规则：1.21.0 起是 lz32.dll，之前是 version-<arch>.dll
+    $dllName = Get-ChromePlusDllName -Tag $tag -Arch $Arch
 
     $tmp = Join-Path $script:PkgCache 'x_chrome_plus'
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
@@ -859,7 +870,13 @@ function Install-ChromePlus {
                     Write-Ok ("用你自己的补丁包：{0}（{1:N0} KB，来自 {2}）" -f `
                         $assetName, ((Get-Item -LiteralPath $probe).Length / 1KB), $script:EdgePatchRepo)
                     Expand-SevenZip $probe $tmp
-                    $f = Get-ChildItem -LiteralPath $tmp -Recurse -Filter 'version.dll' -File | Select-Object -First 1
+                    # 包内布局按上游 setdll.7z 规则：1.21.0 起是 <arch>\lz32.dll，旧版是 x64\App\version.dll
+                    $f = Get-ChildItem -LiteralPath $tmp -Recurse -File -ErrorAction SilentlyContinue |
+                         Where-Object { $_.Name -ieq $dllName } | Select-Object -First 1
+                    if (-not $f) {
+                        $f = Get-ChildItem -LiteralPath $tmp -Recurse -Filter 'version.dll' -File -ErrorAction SilentlyContinue |
+                             Select-Object -First 1
+                    }
                     if ($f) { $dllSrc = $f; $srcKind = 'edge' }
                     break
                 }
@@ -896,13 +913,12 @@ function Install-ChromePlus {
             $cands = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -ExpandProperty Name
             throw "包里没有 $Arch 目录（实际有：$($cands -join ', ')）"
         }
+        # 上游包里的文件名仍叫 version.dll（1.21.0 的 lz32 改名只发生在 setdll.7z 里），装的时候由我们改成 $dllName
         $dllSrc = Get-ChildItem -LiteralPath $archDir -Recurse -Filter 'version.dll' -File | Select-Object -First 1
         if (-not $dllSrc) { throw '包里没找到 version.dll' }
     }
 
-    # msedge.exe 只静态导入 msedge_elf/kernel32/ntdll，光把 version.dll 放同目录不会被加载，
-    # 必须改名 version-<arch>.dll 再用 setdll 写进导入表
-    $dllName = "version-$Arch.dll"
+    # msedge.exe 只静态导入 msedge_elf/kernel32/ntdll，光把 DLL 放同目录不会被加载，必须用 setdll 写进导入表
     $dstDll  = Join-Path $script:AppDir $dllName
     $upHash  = (Get-FileHash -LiteralPath $dllSrc.FullName -Algorithm SHA256).Hash
     $stamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -981,6 +997,28 @@ function Install-ChromePlus {
     # setdll 会 LoadLibrary 读导出表，必须在 msedge.exe 所在目录执行（换目录 error 126）。
     # 但它的 stdout 在隐藏窗口/无控制台的进程里可能整段丢失，退出码又恒为 0，
     # 所以成败一律以「msedge.exe 的导入表里有没有这个 DLL」为准，不看它说了什么。
+    # 从旧注入名升级（1.20.x 的 version-<arch>.dll → 1.21.0 的 lz32.dll）：
+    # 两个名字同时留在导入表里会加载两份 Chrome++，必须先用 setdll /r 把旧导入卸掉
+    $oldName = "version-$Arch.dll"
+    if ($oldName -ieq $dllName) { $oldName = '' }
+    if ($oldName -and (Test-PeImports $edgeExe $oldName)) {
+        $bakOld = "$edgeExe.oldimport-$stamp"
+        Copy-Item -LiteralPath $edgeExe -Destination $bakOld -Force
+        Push-Location $script:AppDir
+        try { & $setdll '/r' 'msedge.exe' 2>&1 | Out-Null } finally { Pop-Location }
+        if (Test-PeImports $edgeExe $oldName) {
+            Copy-Item -LiteralPath $bakOld -Destination $edgeExe -Force
+            throw ("卸不掉旧注入项 $oldName（setdll /r 没生效），msedge.exe 已还原。请手动在 App 目录执行 setdll /r msedge.exe 后重试。")
+        }
+        Remove-Item -LiteralPath $bakOld -Force -ErrorAction SilentlyContinue
+        $staleDll = Join-Path $script:AppDir $oldName
+        if (Test-Path -LiteralPath $staleDll) {
+            Move-Item -LiteralPath $staleDll -Destination "$staleDll.unused-$stamp" -Force
+            Write-Info "旧 DLL 已改名留档：$oldName.unused-$stamp"
+        }
+        Write-Ok "已卸掉旧注入项 $oldName，改用 $dllName"
+    }
+
     if (Test-PeImports $edgeExe $dllName) {
         Write-Ok "$dllName 早已在 msedge.exe 的导入表里，本次跳过注入"
     }
@@ -1037,7 +1075,7 @@ function Get-ChromePlusState {
     # DLL 来源：自有补丁包 / 自行编译打过补丁的（与官方文件哈希不同）/ 官方原版
     $dllKind = '官方版'
     $dllName = 'version-x64.dll'
-    if ($parts.Count -ge 2 -and $parts[1]) { $dllName = "version-$($parts[1]).dll" }
+    if ($parts.Count -ge 2 -and $parts[1]) { $dllName = Get-ChromePlusDllName -Tag $tag -Arch $parts[1] }
 
     # 真凭实据：导入表里没这个名字，就等于没注入（marker 只说明"曾经注入成功过"）
     if (-not (Test-PeImports $edgeExe $dllName)) {

@@ -1,4 +1,4 @@
-# 第三方组件与引用说明 / Third-Party Notices
+﻿# 第三方组件与引用说明 / Third-Party Notices
 
 本仓库（`w-noah/portable-edge-tool`）**自身编写的代码**以 [MIT](LICENSE) 发布。
 下面列出的上游项目与服务的权利归各自作者所有，本仓库与发布的 exe **不包含、也不重新分发**这些组件，只在运行时下载或仅作设计参考。
@@ -8,7 +8,7 @@
 **1. Chrome++ — [Bush2021/chrome_plus](https://github.com/Bush2021/chrome_plus)** · GPL-3.0（v1.6.0 起）
 
 - 用途：以 DLL 劫持方式注入浏览器，实现便携化数据目录与标签页增强。本项目在界面上提供的 `open_url_new_tab`、`open_bookmark_new_tab`、`new_tab_disable`、`new_tab_disable_name` 四个配置项，名称与语义完全沿用上游 `chrome++.ini`。
-- 获取方式：工具从上游 Releases 下载 `Chrome++.7z`，解出 `version.dll` 后改名为 `version-<arch>.dll` 注入 `msedge.exe`。
+- 获取方式：工具从上游 Releases 下载 `Chrome++.7z`，解出 `version.dll` 后按上游规则改名注入 `msedge.exe`：1.21.0 起注入名是 `lz32.dll`，之前是 `version-<arch>.dll`。
 - 本仓库不包含该 DLL，也不包含其源码；本项目的补丁分支见第三节。
 
 **2. setdll.exe — Microsoft Detours** · MIT · <https://github.com/microsoft/Detours>
@@ -53,4 +53,4 @@
 ## 五、再分发注意
 
 - 本仓库的代码可以按 MIT 自由使用。
-- 但如果你把自己**注入好 Chrome++ 的 Edge 目录**打包分发（里面含 `version-x64.dll`、`setdll-x64.exe`），这个组合受 **GPL-3.0** 约束：需要一并提供 Chrome++ 的对应源码，并保留其版权声明。Edge 本体也不允许随意再分发，请只用自己的机器。
+- 但如果你把自己**注入好 Chrome++ 的 Edge 目录**打包分发（里面含注入用的 `lz32.dll`、`setdll-x64.exe`），这个组合受 **GPL-3.0** 约束：需要一并提供 Chrome++ 的对应源码，并保留其版权声明。Edge 本体也不允许随意再分发，请只用自己的机器。
